@@ -20,7 +20,8 @@
 #
 # 대상은 -Target이 정한다 (build_skia.ps1과 같은 값). 읽는 자리는 대상마다
 # 다르지만 **패키지 안의 배치는 같다** — out/skia-ui-{구성}. 소비자는 대상별
-# 패키지를 받아 같은 경로를 읽는다. Android 패키지는 Linux(WSL)에서 만든다.
+# 패키지를 받아 같은 경로를 읽는다. Android 패키지는 그것을 세운 호스트(Linux(WSL)나
+# Apple Silicon Mac)에서 만든다 — toolchain.json이 가리키는 NDK의 llvm-*를 쓴다.
 #
 # NOTICE.md를 패키지가 스스로 들고 다니는 이유는 고지 의무 때문이다.
 # 소비자에게는 Skia의 third_party/externals가 없으므로 거기서 라이선스 원문을
@@ -855,6 +856,17 @@ $configurations = @($Configuration | Sort-Object -Unique)
 $builds = [System.Collections.Generic.List[hashtable]]::new()
 $png_codec = ''
 $toolchain_record = $null
+
+# Android 패키지를 컴파일한 NDK의 호스트 prebuilt다 (build_skia.ps1이 toolchain.json의
+# ndk_host에 적는다). 그 값이 없던 기록은 Linux에서 세운 것이다.
+function Get-NdkHost {
+    $property = $toolchain_record.PSObject.Properties['ndk_host']
+    if ($property -and $property.Value) { "$($property.Value)" } else { 'linux-x86_64' }
+}
+
+function Get-NdkPrebuilt {
+    Join-Path "$($toolchain_record.ndk)" ('toolchains/llvm/prebuilt/' + (Get-NdkHost))
+}
 foreach ($name in $configurations) {
     $build_directory = Join-Path $skia_root `
         ('out\skia-ui-{0}{1}{2}' -f $target_part, $name.ToLowerInvariant(), $OutputSuffix)
@@ -1089,7 +1101,7 @@ foreach ($build in $builds) {
             Resolve-MacObjcopy
         }
         elseif ($is_android) {
-            Join-Path "$($toolchain_record.ndk)" 'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy'
+            Join-Path (Get-NdkPrebuilt) 'bin/llvm-objcopy'
         }
         elseif ("$($toolchain_record.clang_win)") {
             Join-Path "$($toolchain_record.clang_win)" 'bin\llvm-objcopy.exe'
@@ -1119,7 +1131,7 @@ foreach ($build in $builds) {
                 $others = @($build.required | Where-Object { $_ -ne $component } |
                         ForEach-Object { Join-Path $build.directory $_ })
                 if ($is_android) {
-                    $prebuilt = Join-Path "$($toolchain_record.ndk)" 'toolchains/llvm/prebuilt/linux-x86_64'
+                    $prebuilt = Get-NdkPrebuilt
                     $sysroot_lib = Join-Path $prebuilt 'sysroot/usr/lib/aarch64-linux-android'
                     $others += @((Join-Path $sysroot_lib 'libc++_static.a'), (Join-Path $sysroot_lib 'libc++abi.a'))
                     $others += @(Get-ChildItem -LiteralPath (Join-Path $prebuilt 'lib/clang') -Directory |
@@ -1249,7 +1261,7 @@ $llvm_ar = if ($is_apple) {
     "$(& xcrun --find ar)".Trim()
 }
 elseif ($is_android) {
-    Join-Path "$($toolchain_record.ndk)" 'toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar'
+    Join-Path (Get-NdkPrebuilt) 'bin/llvm-ar'
 }
 else {
     Join-Path "$($toolchain_record.clang_win)" 'bin\llvm-ar.exe'
@@ -1376,7 +1388,9 @@ if ($png_codec -eq 'rust') {
     elseif ($is_android) {
         @('skia-157-bazel-rust-android-ndk.patch',
             'skia-157-bazel-rust-android-triples.patch',
-            'skia-157-bazel-rust-android-platform.patch')
+            'skia-157-bazel-rust-android-platform.patch') +
+        # Mac에서 세웠으면 exec 도구를 링크하는 mac의 것도 걸렸다 (build_skia.ps1).
+        @(if ((Get-NdkHost) -eq 'darwin-x86_64') { 'skia-157-bazel-rust-mac-toolchain.patch' })
     }
     else {
         @('skia-157-bazel-rust-windows-outputs.patch',
@@ -1418,6 +1432,7 @@ elseif ($is_android) {
         compiler_version         = $toolchain_record.compiler_version
         linker                   = $toolchain_record.linker
         ndk_revision             = $toolchain_record.ndk_revision
+        ndk_host                 = Get-NdkHost
         ndk_api                  = $toolchain_record.ndk_api
         rust_bridge_ndk_revision = $toolchain_record.rust_bridge_ndk_revision
         is_trivial_abi           = $false

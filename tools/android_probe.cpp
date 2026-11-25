@@ -19,7 +19,8 @@
 // 들어가지 않으므로 여기서 직접 선언한다 (tools/skia_probe.cpp가 SkOpts를
 // 다루는 것과 같은 방식이다).
 //
-// 세우는 법 (WSL, NDK r27d). $pkg는 패키지 루트, $out은 그 out/skia-ui-{release,debug}다.
+// 세우는 법 (WSL이나 Mac, NDK r27d — clang은 NDK의 toolchains/llvm/prebuilt/<호스트>/bin에
+// 있다). $pkg는 패키지 루트, $out은 그 out/skia-ui-{release,debug}다.
 // 정의는 Skia 빌드의 core.ninja에 있는 -DSK*에서 SKIA_IMPLEMENTATION만 빼고 -DSK_VULKAN을
 // 더한 것이다. 링크하는 것은 core 목록(third_party/features.json)이다.
 //

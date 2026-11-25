@@ -19,10 +19,61 @@ ndk_api (minSdk), instead of 29.
 One NDK per package also means one libc++: with r21e, the rust archive carried
 r21e's libc++ objects next to the consumer's r27d libc++.
 
-Checked on Skia 157 (b94213a11b, chrome/m157) under WSL2 Ubuntu 24.04, NDK r27d.
+It also runs on an Apple Silicon Mac. The NDK names its LLVM prebuilt after
+the host (linux-x86_64, darwin-x86_64; the darwin one is a universal binary),
+and the repository rule links the host's one as toolchains/llvm/prebuilt/host,
+so the toolchain files and trampolines (clang.sh included) name one path. A
+second toolchain, mac_arm64_ndk_arm64_toolchain, registers the same
+cc_toolchain with macos/arm64 as the exec platform. On the Mac the exec tools
+(process_wrapper, build scripts) link through Skia's mac toolchain, which
+needs skia-157-bazel-rust-mac-toolchain.patch as well.
 
+Checked on Skia 157 (b94213a11b, chrome/m157) under WSL2 Ubuntu 24.04, NDK r27d,
+and on Skia 157 (174579d74e, chrome/m157) on macOS 27.2 (arm64), NDK r27d from
+the Android SDK.
+
+diff --git a/.bazelrc b/.bazelrc
+index b206380586..3255d2436d 100644
+--- a/.bazelrc
++++ b/.bazelrc
+@@ -33,6 +33,7 @@ build --extra_toolchains=//toolchain:clang_host_mac_x64_target_mac_arm64_toolcha
+ build --extra_toolchains=//toolchain:clang_host_mac_arm64_target_mac_x64_toolchain
+ build --extra_toolchains=//toolchain:clang_windows_x64_toolchain
+ build --extra_toolchains=//toolchain:linux_amd64_ndk_arm64_toolchain
++build --extra_toolchains=//toolchain:mac_arm64_ndk_arm64_toolchain
+ build --extra_toolchains=//toolchain:linux_amd64_ndk_arm32_toolchain
+ 
+ # Hide DEBUG messages from Bazel.
+diff --git a/toolchain/BUILD.bazel b/toolchain/BUILD.bazel
+index 50c1fc95ba..b9ca3b1963 100644
+--- a/toolchain/BUILD.bazel
++++ b/toolchain/BUILD.bazel
+@@ -154,6 +154,23 @@ toolchain(
+ 
+ # Based on:
+ # https://skia.googlesource.com/skcms/+/ba39d81f9797aa973bdf01aa6b0363b280352fba/toolchain/BUILD.bazel#42
++# skia-prep: the same NDK toolchain with an Apple Silicon Mac as the exec platform.
++# The NDK's darwin-x86_64 prebuilt is a universal binary, and the repository
++# exposes it at the same path as the Linux one (download_ndk_linux_amd64_toolchain.bzl).
++toolchain(
++    name = "mac_arm64_ndk_arm64_toolchain",
++    exec_compatible_with = [
++        "@platforms//os:macos",
++        "@platforms//cpu:arm64",
++    ],
++    target_compatible_with = [
++        "@platforms//os:android",
++        "@platforms//cpu:arm64",
++    ],
++    toolchain = ":linux_amd64_ndk_arm64",
++    toolchain_type = "@rules_cc//cc:toolchain_type",
++)
++
+ toolchain(
+     name = "linux_amd64_ndk_arm32_toolchain",
+     exec_compatible_with = [
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-ar.sh b/toolchain/android_trampolines/aarch64-linux-android-ar.sh
-index d99c409..34df993 100644
+index d99c409f19..e8a13c0b9e 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-ar.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-ar.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -30,9 +81,9 @@ index d99c409..34df993 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-ar $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-ar $@
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-dwp.sh b/toolchain/android_trampolines/aarch64-linux-android-dwp.sh
-index 09f626a..783e46a 100644
+index 09f626a4d9..43b484715a 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-dwp.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-dwp.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -40,9 +91,9 @@ index 09f626a..783e46a 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-dwp $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-dwp $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-dwp $@
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-ld.sh b/toolchain/android_trampolines/aarch64-linux-android-ld.sh
-index 110da40..4519218 100644
+index 110da402a7..98a7481474 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-ld.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-ld.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -50,9 +101,9 @@ index 110da40..4519218 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-ld $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/ld.lld $@
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-nm.sh b/toolchain/android_trampolines/aarch64-linux-android-nm.sh
-index 991fe16..b7ad736 100644
+index 991fe1685a..f8c0304ec9 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-nm.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-nm.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -60,9 +111,9 @@ index 991fe16..b7ad736 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-nm $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-nm $@
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-objcopy.sh b/toolchain/android_trampolines/aarch64-linux-android-objcopy.sh
-index 6a63b04..fe15c5c 100644
+index 6a63b04c3a..774301319d 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-objcopy.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-objcopy.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -70,9 +121,9 @@ index 6a63b04..fe15c5c 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-objcopy $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-objcopy $@
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-objdump.sh b/toolchain/android_trampolines/aarch64-linux-android-objdump.sh
-index 8d07710..620f09b 100644
+index 8d07710ef7..0181b48f12 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-objdump.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-objdump.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -80,9 +131,9 @@ index 8d07710..620f09b 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-objdump $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-objdump $@
 diff --git a/toolchain/android_trampolines/aarch64-linux-android-strip.sh b/toolchain/android_trampolines/aarch64-linux-android-strip.sh
-index 15c6275..57a3308 100644
+index 15c6275a59..bdb8b8b0ab 100755
 --- a/toolchain/android_trampolines/aarch64-linux-android-strip.sh
 +++ b/toolchain/android_trampolines/aarch64-linux-android-strip.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -90,9 +141,9 @@ index 15c6275..57a3308 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/aarch64-linux-android-4.9/prebuilt/linux-x86_64/bin/aarch64-linux-android-strip $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-strip $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-ar.sh b/toolchain/android_trampolines/arm-linux-androideabi-ar.sh
-index 59185f3..34df993 100644
+index 59185f3180..e8a13c0b9e 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-ar.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-ar.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -100,9 +151,9 @@ index 59185f3..34df993 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-ar $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-ar $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-ar $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-dwp.sh b/toolchain/android_trampolines/arm-linux-androideabi-dwp.sh
-index b30b2c3..783e46a 100644
+index b30b2c32c7..43b484715a 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-dwp.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-dwp.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -110,9 +161,9 @@ index b30b2c3..783e46a 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-dwp $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-dwp $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-dwp $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-ld.sh b/toolchain/android_trampolines/arm-linux-androideabi-ld.sh
-index f53cff0..4519218 100644
+index f53cff0203..98a7481474 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-ld.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-ld.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -120,9 +171,9 @@ index f53cff0..4519218 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-ld $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/ld.lld $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/ld.lld $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-nm.sh b/toolchain/android_trampolines/arm-linux-androideabi-nm.sh
-index e9f5527..b7ad736 100644
+index e9f5527dda..f8c0304ec9 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-nm.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-nm.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -130,9 +181,9 @@ index e9f5527..b7ad736 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-nm $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-nm $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-objcopy.sh b/toolchain/android_trampolines/arm-linux-androideabi-objcopy.sh
-index 92c49bd..fe15c5c 100644
+index 92c49bdd7a..774301319d 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-objcopy.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-objcopy.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -140,9 +191,9 @@ index 92c49bd..fe15c5c 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-objcopy $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objcopy $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-objcopy $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-objdump.sh b/toolchain/android_trampolines/arm-linux-androideabi-objdump.sh
-index d523b8d..620f09b 100644
+index d523b8d30a..0181b48f12 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-objdump.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-objdump.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -150,9 +201,9 @@ index d523b8d..620f09b 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-objdump $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-objdump $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-objdump $@
 diff --git a/toolchain/android_trampolines/arm-linux-androideabi-strip.sh b/toolchain/android_trampolines/arm-linux-androideabi-strip.sh
-index a603ad3..57a3308 100644
+index a603ad398a..bdb8b8b0ab 100755
 --- a/toolchain/android_trampolines/arm-linux-androideabi-strip.sh
 +++ b/toolchain/android_trampolines/arm-linux-androideabi-strip.sh
 @@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
@@ -160,12 +211,22 @@ index a603ad3..57a3308 100644
  CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
  
 -$CLANG_DIR/toolchains/arm-linux-androideabi-4.9/prebuilt/linux-x86_64/bin/arm-linux-androideabi-strip $@
-+$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/llvm-strip $@
+diff --git a/toolchain/android_trampolines/clang.sh b/toolchain/android_trampolines/clang.sh
+index 78a2e0cadb..3dbe0209e9 100755
+--- a/toolchain/android_trampolines/clang.sh
++++ b/toolchain/android_trampolines/clang.sh
+@@ -12,4 +12,4 @@ cd $( dirname $( dirname $BASE_DIR))
+ # Then, we can find the toolchain.
+ CLANG_DIR=external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64
+ 
+-$CLANG_DIR/toolchains/llvm/prebuilt/linux-x86_64/bin/clang $@
++$CLANG_DIR/toolchains/llvm/prebuilt/host/bin/clang $@
 diff --git a/toolchain/download_ndk_linux_amd64_toolchain.bzl b/toolchain/download_ndk_linux_amd64_toolchain.bzl
-index c9bd408..d262a38 100644
+index c9bd40855e..d60764332d 100644
 --- a/toolchain/download_ndk_linux_amd64_toolchain.bzl
 +++ b/toolchain/download_ndk_linux_amd64_toolchain.bzl
-@@ -4,20 +4,40 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
+@@ -4,20 +4,58 @@ load("@bazel_tools//tools/build_defs/repo:http.bzl", "http_archive")
  # This name is because of how the module use_repo prefixes extensions
  NDK_PATH = "external/+download_ndk_linux_amd64_toolchain+ndk_linux_amd64"
  
@@ -179,6 +240,19 @@ index c9bd408..d262a38 100644
 +# The NDK root comes from SKIA_PREP_ANDROID_NDK, which scripts/build_skia.ps1
 +# sets to the NDK it passes to GN as `ndk`. The extension is reproducible, so
 +# MODULE.bazel.lock does not record it or the path.
++#
++# The NDK's LLVM prebuilt is named after the host (linux-x86_64, darwin-x86_64;
++# the darwin one is a universal binary that also runs on Apple Silicon). The
++# repository exposes it as toolchains/llvm/prebuilt/host, so the toolchain files
++# and trampolines name one path on either host.
++
++def _host_prebuilt(rctx):
++    os = rctx.os.name.lower()
++    if os.startswith("linux"):
++        return "linux-x86_64"
++    if os.startswith("mac"):
++        return "darwin-x86_64"
++    fail("The Android NDK toolchain runs on a Linux or macOS host, not " + rctx.os.name)
 +
 +def _local_ndk_impl(rctx):
 +    path = rctx.getenv("SKIA_PREP_ANDROID_NDK", "")
@@ -189,7 +263,12 @@ index c9bd408..d262a38 100644
 +    if not root.get_child("source.properties").exists:
 +        fail("SKIA_PREP_ANDROID_NDK is not an Android NDK root: " + path)
 +    for entry in root.readdir():
-+        rctx.symlink(entry, entry.basename)
++        if entry.basename != "toolchains":
++            rctx.symlink(entry, entry.basename)
++    prebuilt = root.get_child("toolchains").get_child("llvm").get_child("prebuilt").get_child(_host_prebuilt(rctx))
++    if not prebuilt.exists:
++        fail("SKIA_PREP_ANDROID_NDK has no LLVM prebuilt for this host: " + str(prebuilt))
++    rctx.symlink(prebuilt, "toolchains/llvm/prebuilt/host")
 +    rctx.symlink(rctx.attr.build_file, "BUILD.bazel")
  
 -    # Archive taken from https://github.com/android/ndk/wiki/Unsupported-Downloads#r21e.
@@ -217,10 +296,10 @@ index c9bd408..d262a38 100644
  download_ndk_linux_amd64_toolchain = module_extension(
      implementation = _download_ndk_linux_amd64_toolchain_impl,
 diff --git a/toolchain/ndk.BUILD b/toolchain/ndk.BUILD
-index 3e89e67..d1bf55f 100644
+index 3e89e67cd3..b80f321086 100644
 --- a/toolchain/ndk.BUILD
 +++ b/toolchain/ndk.BUILD
-@@ -1,26 +1,14 @@
+@@ -1,26 +1,15 @@
  # This file is copied from the SkCMS repository. Original file:
  # https://skia.googlesource.com/skcms/+/ba39d81f9797aa973bdf01aa6b0363b280352fba/toolchain/ndk.BUILD
 -
@@ -235,8 +314,9 @@ index 3e89e67..d1bf55f 100644
 -# [2] https://skia.googlesource.com/skcms/+/30c8e303800c256febb03a09fdcda7f75d119b1b/WORKSPACE#22
 +# skia-prep: rewritten for the NDK r27 layout (see download_ndk_linux_amd64_toolchain.bzl).
 +# The sysroot, libc++ and its libraries all live under toolchains/llvm since r22.
++# toolchains/llvm/prebuilt/host is the host's prebuilt (linux-x86_64 or darwin-x86_64).
 +
-+_SYSROOT_LIB = "toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib/"
++_SYSROOT_LIB = "toolchains/llvm/prebuilt/host/sysroot/usr/lib/"
  
  filegroup(
      name = "arm64_v8a_all_files",
@@ -252,7 +332,7 @@ index 3e89e67..d1bf55f 100644
          ":arm64_v8a_dynamic_runtime_libraries",
          ":arm64_v8a_static_runtime_libraries",
      ],
-@@ -29,26 +17,22 @@ filegroup(
+@@ -29,26 +18,22 @@ filegroup(
  
  filegroup(
      name = "arm64_v8a_dynamic_runtime_libraries",
@@ -285,7 +365,7 @@ index 3e89e67..d1bf55f 100644
          ":armeabi_v7a_dynamic_runtime_libraries",
          ":armeabi_v7a_static_runtime_libraries",
      ],
-@@ -57,12 +41,15 @@ filegroup(
+@@ -57,12 +42,15 @@ filegroup(
  
  filegroup(
      name = "armeabi_v7a_dynamic_runtime_libraries",
@@ -304,7 +384,7 @@ index 3e89e67..d1bf55f 100644
      visibility = ["//visibility:public"],
  )
 diff --git a/toolchain/ndk_linux_arm64_toolchain_config.bzl b/toolchain/ndk_linux_arm64_toolchain_config.bzl
-index df6737a..8798756 100644
+index df6737a71c..d10d27599b 100644
 --- a/toolchain/ndk_linux_arm64_toolchain_config.bzl
 +++ b/toolchain/ndk_linux_arm64_toolchain_config.bzl
 @@ -27,6 +27,13 @@ load(
@@ -314,7 +394,7 @@ index df6737a..8798756 100644
 +# skia-prep: the NDK is r27 (see download_ndk_linux_amd64_toolchain.bzl). Since
 +# r22 the sysroot and libc++ live under the LLVM prebuilt, and there is no GCC
 +# toolchain. The API level is the package's ndk_api (minSdk), not 29.
-+_SYSROOT = NDK_PATH + "/toolchains/llvm/prebuilt/linux-x86_64/sysroot"
++_SYSROOT = NDK_PATH + "/toolchains/llvm/prebuilt/host/sysroot"
 +_API = "26"
 +_CLANG_VERSION = "18"
 +
@@ -418,7 +498,7 @@ index df6737a..8798756 100644
  
      cxx_builtin_include_directories = [
 -        NDK_PATH + "/toolchains/llvm/prebuilt/linux-x86_64/lib64/clang/9.0.9/include",
-+        NDK_PATH + "/toolchains/llvm/prebuilt/linux-x86_64/lib/clang/" + _CLANG_VERSION + "/include",
++        NDK_PATH + "/toolchains/llvm/prebuilt/host/lib/clang/" + _CLANG_VERSION + "/include",
          "%sysroot%/usr/include",
 -        NDK_PATH + "/sysroot/usr/include",
 +        _SYSROOT + "/usr/include",

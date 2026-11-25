@@ -29,13 +29,14 @@
 #
 # 대상은 -Target이 정한다. 기본은 win-x64이고, 그때는 위의 모든 것이 그대로다.
 #   win-x64       : Windows에서 돈다. clang-cl, Direct3D.
-#   android-arm64 : **Linux에서 돈다** (WSL2면 된다). NDK clang, Vulkan.
+#   android-arm64 : **Linux나 macOS에서 돈다** (WSL2, Apple Silicon Mac). NDK clang, Vulkan.
 #   mac-arm64     : **macOS에서 돈다** (Apple Silicon). Xcode의 Apple clang, Metal.
 #   ios-arm64     : macOS에서 돈다. iPhone·iPad 기기용. Xcode의 Apple clang, Metal.
 #   ios-arm64-simulator : macOS에서 돈다. Apple Silicon Mac의 iOS 시뮬레이터용.
-# Android가 Linux를 요구하는 것은 rust png 때문이다. Skia의 Bazel NDK 도구사슬이
-# linux x86_64 호스트에서만 돈다 (docs/skia-build.md 8). macOS도 같은 이유로 Mac이
-# 든다 — Bazel의 mac 도구사슬이 그 기계의 Xcode SDK를 symlink한다 (9장).
+# Android가 Windows에서 서지 않는 것은 rust png 때문이다. Skia의 Bazel NDK 도구사슬은
+# linux x86_64 호스트만 알고, skia-157-bazel-rust-android-ndk.patch가 Apple Silicon Mac을
+# 더한다 (docs/skia-build.md 8). macOS도 같은 이유로 Mac이 든다 — Bazel의 mac 도구사슬이
+# 그 기계의 Xcode SDK를 symlink한다 (9장).
 # -Toolchain·-ClangPath는 Windows 대상에서만 뜻이 있고, Android에서는 -NdkPath가
 # 그 자리다. mac에서는 넘길 것이 없다 — PATH의 clang(xcode-select가 고른 Xcode)이다.
 
@@ -85,15 +86,19 @@ $is_ios_simulator = $Target -like 'ios-*-simulator'
 # mac과 iOS가 함께 하는 것(Xcode, Mach-O, prefix map, toolchain.json의 모양)은 이것으로 가른다.
 $is_apple = $is_mac -or $is_ios
 $is_windows_target = -not $is_android -and -not $is_apple
-if ($is_android -and ($windows_host -or $mac_host)) {
+if ($is_android -and $windows_host) {
     throw @"
--Target $Target must run on Linux (WSL2 is enough).
+-Target $Target must run on Linux (WSL2 is enough) or on an Apple Silicon Mac.
 
-Skia builds its rust png codec through Bazel, and Skia's Bazel NDK toolchain
-only runs on a linux x86_64 host (toolchain/BUILD.bazel). Run this script with
-pwsh inside WSL, against a Skia tree on the Linux file system.
+Skia builds its rust png codec through Bazel, and the Bazel NDK toolchain runs
+on a linux x86_64 or macOS arm64 host (toolchain/BUILD.bazel with
+skia-157-bazel-rust-android-ndk.patch). Run this script with pwsh inside WSL,
+against a Skia tree on the Linux file system, or on the Mac.
 "@
 }
+# NDK의 LLVM prebuilt는 호스트의 이름을 단다. darwin-x86_64는 유니버설 바이너리라
+# Apple Silicon에서도 그대로 돈다. Bazel 쪽은 저장소 규칙이 이것을 prebuilt/host로 건다.
+$ndk_host = if ($mac_host) { 'darwin-x86_64' } else { 'linux-x86_64' }
 if ($is_apple -and -not $mac_host) {
     throw @"
 -Target $Target must run on macOS.
@@ -517,7 +522,7 @@ function Test-NdkRoot {
     if (-not $root -or -not (Test-Path -LiteralPath $root -PathType Container)) {
         return $false
     }
-    $clang = Join-Path $root 'toolchains/llvm/prebuilt/linux-x86_64/bin/clang'
+    $clang = Join-Path $root "toolchains/llvm/prebuilt/$ndk_host/bin/clang"
     return ((Test-Path -LiteralPath $clang -PathType Leaf) -and [bool](Get-NdkRevision -root $root))
 }
 
@@ -525,8 +530,8 @@ function Resolve-Ndk {
     if ($NdkPath) {
         if (-not (Test-NdkRoot -root $NdkPath)) {
             throw @"
--NdkPath is not an NDK root: $NdkPath
-It must hold source.properties and toolchains/llvm/prebuilt/linux-x86_64/bin/clang.
+-NdkPath is not an NDK root for this host: $NdkPath
+It must hold source.properties and toolchains/llvm/prebuilt/$ndk_host/bin/clang.
 "@
         }
         return (Resolve-Path -LiteralPath $NdkPath).Path
@@ -540,6 +545,16 @@ It must hold source.properties and toolchains/llvm/prebuilt/linux-x86_64/bin/cla
         }
     }
     $candidates.Add((Join-Path $tool_directory 'ndk'))
+    # Android SDK가 받아 둔 NDK다 (Android Studio의 SDK Manager, sdkmanager "ndk;<판번>").
+    # 판번 이름의 디렉터리라 기대하는 판번 하나만 본다 — 다른 판번을 조용히 고르지 않는다.
+    $sdk_roots = @([Environment]::GetEnvironmentVariable('ANDROID_HOME'),
+        [Environment]::GetEnvironmentVariable('ANDROID_SDK_ROOT'))
+    if ($HOME) {
+        $sdk_roots += if ($mac_host) { Join-Path $HOME 'Library/Android/sdk' } else { Join-Path $HOME 'Android/Sdk' }
+    }
+    foreach ($sdk_root in ($sdk_roots | Where-Object { $_ })) {
+        $candidates.Add((Join-Path $sdk_root "ndk/$expected_ndk_revision"))
+    }
     if ($HOME) {
         $candidates.Add((Join-Path $HOME 'ndk/android-ndk-r27d'))
     }
@@ -554,8 +569,13 @@ It must hold source.properties and toolchains/llvm/prebuilt/linux-x86_64/bin/cla
   -NdkPath, ANDROID_NDK_HOME, ANDROID_NDK_ROOT
   $(($candidates | Select-Object -Unique) -join "`n  ")
 
+$(if ($mac_host) { @"
+Install NDK $expected_ndk_revision with Android Studio's SDK Manager (SDK Tools > NDK,
+"Show Package Details") or sdkmanager "ndk;$expected_ndk_revision", or pass -NdkPath.
+"@ } else { @"
 Download android-ndk-r27d-linux.zip from dl.google.com/android/repository,
 unzip it into ~/ndk, or pass -NdkPath.
+"@ })
 "@
 }
 
@@ -815,7 +835,7 @@ elseif ($is_android) {
         Write-Warning ("NDK {0} is not r{1}. Skia's CI builds with r{1}d ({2}); others are untested here." -f `
                 $ndk_revision, $expected_ndk_major, $expected_ndk_revision)
     }
-    $ndk_clang = Join-Path $ndk 'toolchains/llvm/prebuilt/linux-x86_64/bin/clang'
+    $ndk_clang = Join-Path $ndk "toolchains/llvm/prebuilt/$ndk_host/bin/clang"
     $compiler_version = (& $ndk_clang --version | Select-Object -First 1).Trim()
     $argument_text += "`nndk = `"{0}`"`n" -f $ndk
     # rust 코덱의 Bazel 도구사슬이 같은 NDK를 쓴다 (skia-157-bazel-rust-android-ndk.patch).
@@ -974,9 +994,11 @@ Run: git submodule update --init third_party/skia-externals/$name
 #    Windows의 산출물 이름 패치를 Linux에 걸면 GN의 복사 단계가 없는 .lib을 찾는다.
 #      win-x64       : Windows bazel 산출물 이름을 고치고, Debug bazel C++
 #                      산출물을 /MTd ABI로 맞춘다 (docs/skia-build.md 5.3).
-#      android-arm64 : Rust·crate 목록에 aarch64-linux-android를 더하고(lock째
+#      android-arm64 : Bazel의 NDK 도구사슬이 GN과 같은 NDK를 쓰고(Linux·Apple Silicon
+#                      Mac 호스트), Rust·crate 목록에 aarch64-linux-android를 더하고(lock째
 #                      고정한다), GN이 Bazel에 Android 플랫폼을 넘긴다
-#                      (docs/skia-build.md 8).
+#                      (docs/skia-build.md 8). Mac에서 세우면 mac의 것도 함께 건다 —
+#                      exec 도구(process_wrapper, build script)를 mac 도구사슬이 링크한다.
 #    148이 요구하던 Direct3D `operator==` 패치는 152에서 필요 없어졌다
 #    (`GrD3DBackendSurface.cpp`가 더 이상 가드 밖에서 부르지 않는다. Debug로 실측).
 $patch_set = @(
@@ -1014,6 +1036,9 @@ elseif ($RustPng) {
     else {
         @(@('skia-157-bazel-rust-windows-outputs.patch', 'rust png outputs'),
             @('skia-157-bazel-rust-windows-debug-crt.patch', 'rust png debug CRT'))
+    }
+    if ($is_android -and $mac_host) {
+        $patch_set += , @('skia-157-bazel-rust-mac-toolchain.patch', 'rust mac toolchain')
     }
 }
 if ($patch_set) {
@@ -1270,6 +1295,8 @@ if ($is_android) {
         linker                   = 'lld'
         ndk                      = $ndk
         ndk_revision             = $ndk_revision
+        # NDK의 어느 호스트 prebuilt가 컴파일했는가. pack_skia.ps1이 같은 자리의 llvm-*를 쓴다.
+        ndk_host                 = $ndk_host
         ndk_api                  = $ndk_api
         rust_bridge_ndk_revision = $rust_bridge_ndk_revision
         configuration            = $Configuration

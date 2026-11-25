@@ -11,7 +11,7 @@
 #
 # -BaselineRoot를 주면 base 갈래를 그 패키지에도 링크해 크기를 맞댄다.
 #
-# Windows(win-x64)에서는 소비자와 같이 **MSVC**로 컴파일하고 돌린다. Linux에서
+# Windows(win-x64)에서는 소비자와 같이 **MSVC**로 컴파일하고 돌린다. Linux나 macOS에서
 # -Target android-arm64로 부르면 NDK clang과 lld로 세우기만 한다 — 실행은 adb로
 # 기기에서 한다 (docs/skia-build.md 8.6). macOS에서 -Target mac-arm64로 부르면 Xcode의
 # clang과 ld로 세우고 그 자리에서 돌린다 (9장). -Target ios-arm64-simulator는 세우고 부팅된
@@ -183,12 +183,24 @@ Boot one, then run this again:
     Write-Output "simulator      : $($chosen.name) ($simulator_udid)"
 }
 if ($is_android) {
-    if (-not $NdkPath) {
-        $NdkPath = Join-Path $HOME 'ndk/android-ndk-r27d'
-    }
-    $clang = Join-Path $NdkPath 'toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang++'
-    if (-not (Test-Path -LiteralPath $clang -PathType Leaf)) {
-        throw "The NDK clang was not found: $clang"
+    # build_skia.ps1과 같은 순서로 찾는다: -NdkPath, ANDROID_NDK_HOME, ANDROID_NDK_ROOT,
+    # Android SDK의 ndk/27.3.13750724(ANDROID_HOME, ANDROID_SDK_ROOT, 플랫폼의 기본 SDK 자리),
+    # ~/ndk/android-ndk-r27d. NDK의 LLVM prebuilt는 호스트의 이름을 단다.
+    $mac_host = (Test-Path -LiteralPath 'variable:IsMacOS') -and $IsMacOS
+    $ndk_host = if ($mac_host) { 'darwin-x86_64' } else { 'linux-x86_64' }
+    $clang_name = "toolchains/llvm/prebuilt/$ndk_host/bin/aarch64-linux-android26-clang++"
+    $ndk_candidates = @($NdkPath, $env:ANDROID_NDK_HOME, $env:ANDROID_NDK_ROOT)
+    $sdk_roots = @($env:ANDROID_HOME, $env:ANDROID_SDK_ROOT,
+        $(if ($mac_host) { Join-Path $HOME 'Library/Android/sdk' } else { Join-Path $HOME 'Android/Sdk' }))
+    $ndk_candidates += @($sdk_roots | Where-Object { $_ } | ForEach-Object { Join-Path $_ 'ndk/27.3.13750724' })
+    $ndk_candidates += Join-Path $HOME 'ndk/android-ndk-r27d'
+    # -NdkPath를 주었으면 그것만 본다.
+    if ($NdkPath) { $ndk_candidates = @($NdkPath) }
+    $clang = $ndk_candidates | Where-Object { $_ } |
+        ForEach-Object { Join-Path $_ $clang_name } |
+        Where-Object { Test-Path -LiteralPath $_ -PathType Leaf } | Select-Object -First 1
+    if (-not $clang) {
+        throw "The NDK clang ($clang_name) was not found under: $(($ndk_candidates | Where-Object { $_ }) -join ', ')"
     }
 }
 elseif (-not $is_apple) {

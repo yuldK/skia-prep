@@ -6,7 +6,7 @@
 # 더하거나 빼거나, lock이 다시 풀렸을 때다. 이 스크립트가 그 일을 한다.
 #
 #   scripts\refresh_rust_licenses.ps1 -Target win-x64          (Windows에서)
-#   pwsh scripts/refresh_rust_licenses.ps1 -Target android-arm64   (WSL에서)
+#   pwsh scripts/refresh_rust_licenses.ps1 -Target android-arm64   (WSL이나 Mac에서)
 #   pwsh scripts/refresh_rust_licenses.ps1 -Target mac-arm64       (Mac에서)
 #   pwsh scripts/refresh_rust_licenses.ps1 -Target ios-arm64       (Mac에서, 시뮬레이터도 이 사본을 쓴다)
 #
@@ -39,10 +39,11 @@ $built_here = switch ($Target) {
     'mac-arm64' { $mac_host }
     'ios-arm64' { $mac_host }
     'ios-arm64-simulator' { $mac_host }
-    default { -not $windows_host -and -not $mac_host }
+    # android-arm64는 Linux와 Apple Silicon Mac에서 선다. 같은 lock이라 같은 crate다.
+    default { -not $windows_host }
 }
 if (-not $built_here) {
-    throw "-Target $Target must run where it is built (win-x64 on Windows, android-arm64 on Linux, mac-arm64 and ios-* on macOS)."
+    throw "-Target $Target must run where it is built (win-x64 on Windows, android-arm64 on Linux or macOS, mac-arm64 and ios-* on macOS)."
 }
 
 $bazelisk = $BazeliskPath
