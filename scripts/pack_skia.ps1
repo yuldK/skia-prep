@@ -170,6 +170,8 @@ $module_header_files = @('modules/skshaper/utils/FactoryHelpers.h')
 #
 # 여기까지가 Skia 152(0873ec164a)의 판번이다. 157(b94213a11b, chrome/m157)로 옮기며
 # 두 대상 모두 1로 되돌렸다. mac-arm64의 r1은 첫 macOS 패키지다 (Skia 157).
+# 같은 157 안에서 m157 머리(174579d74e, 2026-11-18)로 옮기며 다시 모두 1이다 —
+# 이름의 commit 부분이 b94213a11b3a에서 174579d74ec7로 바뀐다.
 $package_revisions = @{
     'win-x64'       = 1
     'android-arm64' = 1
