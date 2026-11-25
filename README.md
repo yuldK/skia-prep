@@ -14,7 +14,7 @@ bazel 캐시 15 GB — 을 이 저장소 하나가 떠안는다. `luil`을 쓰�
 | 대상 | 세우는 곳 | 컴파일러 | GPU | Release · Debug zip |
 | --- | --- | --- | --- | --- |
 | `win-x64` (157 r1) | Windows | clang-cl | Direct3D | 21.1 MB · 148.2 MB (+ Release 심볼 84.9 MB) |
-| `android-arm64` (157 r1) | Linux (WSL2) | NDK r27d clang | Vulkan | 18.5 MB · 57.2 MB |
+| `android-arm64` (157 r1) | Linux (WSL2) 또는 macOS (Apple Silicon) | NDK r27d clang | Vulkan | 18.5 MB · 57.2 MB |
 | `mac-arm64` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.3 MB |
 | `ios-arm64` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.4 MB · 177.1 MB |
 | `ios-arm64-simulator` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.3 MB |
@@ -125,8 +125,9 @@ APNG(움직이는 png)를 읽는 코덱이 rust뿐이기 때문이다. 그쪽은
 
 ### Android
 
-같은 스크립트를 **Linux에서** `pwsh`로 돌린다. rust png의 Bazel NDK 도구사슬이 linux
-x86_64 호스트에서만 돌기 때문이다 — WSL2면 된다. submodule은 Windows의 셋(D3D12MA·
+같은 스크립트를 **Linux나 Apple Silicon Mac에서** `pwsh`로 돌린다. rust png의 Bazel NDK
+도구사슬이 Windows 호스트에서는 돌지 않기 때문이다 — WSL2면 되고, Mac에서는 SDK Manager가
+받은 NDK r27d(`27.3.13750724`)를 스크립트가 찾는다. submodule은 Windows의 셋(D3D12MA·
 SPIRV 둘) 대신 `vulkanmemoryallocator`·`freetype`·`expat`을 받는다.
 
 ```bash
@@ -137,12 +138,15 @@ pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Release -Archive
 pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Debug -Destination build/skia-package-debug -Archive
 ```
 
+Mac에서는 mac 패키지와 자리가 겹치지 않게 `pack_skia.ps1`에
+`-Destination build/skia-package-android-arm64`(Debug는 `-debug`를 붙여)를 준다.
+
 Skia 157을 그대로는 세울 수 없어 패치 셋을 건다 (Bazel이 쓰는 NDK, Rust·crate의 대상
-목록, Bazel에 넘기는 플랫폼). 소비자는 `-landroid -llog`로 링크해야 하고, Vulkan 메모리
+목록, Bazel에 넘기는 플랫폼, Mac에서는 mac 도구사슬 하나 더). 소비자는 `-landroid -llog`로 링크해야 하고, Vulkan 메모리
 할당기를 직접 넘겨야 한다. `-Wl,--allow-multiple-definition`은 157 r1부터 필요 없다.
 준비와 실측과 소비자의 계약은 [docs/skia-build.md](docs/skia-build.md) 8장에 있다.
 `tools/android_probe.cpp`가 기기 위에서 래스터·rust png·시스템 글꼴·Vulkan을 밟아
-확인한다 (실기기에서 통과).
+확인한다 (WSL 패키지는 실기기, Mac 패키지는 arm64 에뮬레이터에서 통과).
 
 ### macOS
 

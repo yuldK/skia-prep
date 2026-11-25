@@ -256,7 +256,9 @@ scripts\fetch_skia.ps1 -Configuration Debug,Release -Force
 ## 7. Android 패키지
 
 준비와 이유는 [skia-build.md](skia-build.md) 8장에 있다. 요약하면 **WSL2에서**, 저장소를
-Linux 파일 시스템(`~/`)에 받아 `pwsh`로 같은 스크립트를 돌린다.
+Linux 파일 시스템(`~/`)에 받아 `pwsh`로 같은 스크립트를 돌린다. **Apple Silicon Mac에서도
+같다** (8.8) — 그때는 `pack_skia.ps1`에 `-Destination build/skia-package-android-arm64`(Debug는
+`build/skia-package-android-arm64-debug`)를 주어 mac 패키지와 자리를 가른다.
 
 ```bash
 git submodule update --init third_party/skia
@@ -294,6 +296,8 @@ pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Debug -Destinati
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
+| `skia-prep-174579d74ec7-r1-android-arm64-release.zip` (Skia 157, Mac에서) | 18.5 MB | 59.8 MB |
+| `skia-prep-174579d74ec7-r1-android-arm64-debug.zip` | 57.2 MB | 276.9 MB |
 | `skia-prep-b94213a11b3a-r1-android-arm64-release.zip` (Skia 157) | 18.5 MB | 59.8 MB |
 | `skia-prep-b94213a11b3a-r1-android-arm64-debug.zip` | 57.2 MB | 276.7 MB |
 | `skia-prep-0873ec164a06-r1-android-arm64-release.zip` | 16.3 MB | 54 MB |

@@ -986,15 +986,16 @@ device lost·`vkWaitForFences`, 서브셋 clamp, `GrResourceCache`). Graphite �
 `-Target android-arm64`가 Android용 패키지를 세운다. 발행하는 갈래는 Windows와 같은
 rust png다. 이 장의 실측은 WSL2 Ubuntu 24.04, NDK r27d에서 했고, 처음은 Skia
 152(`0873ec164a`), 157(`b94213a11b`)에서 다시 확인했다. 결과물이 arm64 실기기에서 돈다
-(8.6).
+(8.6). **Apple Silicon Mac에서도 선다** (2026-11-25, 157 `174579d74e`, 8.8).
 
-### 8.1 왜 Linux에서 세우는가
+### 8.1 왜 Linux나 Mac에서 세우는가
 
 rust png 코덱은 Bazel로 서는데, Skia의 Bazel NDK 도구사슬
 (`toolchain/BUILD.bazel`의 `linux_amd64_ndk_arm64_toolchain`)은 실행 환경이
 `linux x86_64`로 묶여 있다. 그래서 이 대상은 **Windows에서 세울 수 없다.** WSL2면
-된다. 스크립트는 같은 PowerShell 스크립트를 Linux의 `pwsh`로 돌린다 —
-`build_skia.ps1`이 호스트를 보고 맞지 않으면 시작 전에 멈춘다.
+된다. `android-ndk` 패치(8.4)가 같은 도구사슬을 macOS arm64 실행 환경에도 등록해
+Apple Silicon Mac에서도 선다. 스크립트는 같은 PowerShell 스크립트를 그 호스트의 `pwsh`로
+돌린다 — `build_skia.ps1`이 호스트를 보고 맞지 않으면(Windows) 시작 전에 멈춘다.
 
 Skia 본체(GN 쪽)는 Windows 호스트의 NDK로도 선다 (`gn/BUILDCONFIG.gn`이
 `host_os == "win"`을 안다). 막히는 것은 rust 쪽 하나다.
@@ -1013,7 +1014,10 @@ Skia 본체(GN 쪽)는 Windows 호스트의 NDK로도 선다 (`gn/BUILDCONFIG.gn
 | `gn`·`ninja` | Skia의 `bin/fetch-gn`·`bin/fetch-ninja`가 Linux판을 받는다. ninja는 Skia가 고정한 1.12.1이다 |
 
 NDK를 찾는 순서는 `-NdkPath`, `ANDROID_NDK_HOME`, `ANDROID_NDK_ROOT`,
-`third_party/skia-tools/ndk`, `~/ndk/android-ndk-r27d`다. r27이 아니면 경고만 한다.
+`third_party/skia-tools/ndk`, Android SDK의 `ndk/27.3.13750724`(`ANDROID_HOME`,
+`ANDROID_SDK_ROOT`, 그리고 Linux는 `~/Android/Sdk`, Mac은 `~/Library/Android/sdk`),
+`~/ndk/android-ndk-r27d`다. SDK 아래에서는 판번 이름의 디렉터리 하나만 본다 — 다른 판번을
+조용히 고르지 않는다. 그 밖의 자리에서 r27이 아니면 경고만 한다. Mac은 8.8에 따로 적는다.
 
 submodule은 Windows의 셋(D3D12MA·SPIRV 둘) 대신 앞의 셋을 받는다. 셋은 DEPS의
 commit에 고정한 GitHub 원본이다. 뒤의 것은 기능별 아카이브(6장)의 것으로 Windows와 같다.
@@ -1102,11 +1106,13 @@ rust 아카이브(`librust_png_ffi_rs.a`)가 크기의 대부분이다. 빌드 �
 끈다. 뒤엣것은 `ndk_api >= 30`에서 png·jpeg 디코드를 플랫폼 코덱으로 바꾼다.
 
 **패치**도 대상마다 다르다 — Android는 셋이고, 이 순서로 건다. Windows의 둘과 섞지 않는다.
+Mac에서 세우면 9장의 `rust-mac-toolchain`이 하나 더 든다 (8.8).
 
 ```bash
 git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-ndk.patch
 git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-triples.patch
 git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-platform.patch
+git -C third_party/skia apply ../patches/skia-157-bazel-rust-mac-toolchain.patch   # Mac에서만
 ```
 
 - `android-ndk` (157) — Skia의 Bazel은 rust 쪽 C++를 자기가 받는 NDK **r21e**로
@@ -1116,7 +1122,11 @@ git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-platform.pa
   `build_skia.ps1`이 환경 변수 `SKIA_PREP_ANDROID_NDK`로 경로를 넘기고, 저장소 규칙이
   그것을 symlink한다. 확장이 `reproducible = True`라 lock에 경로가 실리지 않는다. r27
   배치에 맞춰 sysroot·libc++·clang 18·`llvm-*` 도구로 고치고, API는 패키지의
-  `ndk_api`(26)로 둔다 (전에는 29).
+  `ndk_api`(26)로 둔다 (전에는 29). **호스트를 가리지 않는다** (157 `174579d74e`부터):
+  NDK의 LLVM prebuilt는 호스트 이름을 다는데(`linux-x86_64`, `darwin-x86_64`), 저장소 규칙이
+  그 호스트의 것을 `toolchains/llvm/prebuilt/host`로 걸어 도구사슬 파일과 trampoline
+  (`clang.sh` 포함)이 한 경로를 본다. 같은 `cc_toolchain`을 macOS arm64 실행 환경으로
+  등록하는 `mac_arm64_ndk_arm64_toolchain`도 이 패치가 더한다.
 - `android-triples` — `MODULE.bazel`의 두 목록(Rust 표준 라이브러리의 대상, crate의
   지원 플랫폼)에 `aarch64-linux-android`가 없다. 뒤엣것이 없으면 crate_universe가
   `cxx`부터 모든 crate를 incompatible로 표시해 분석에서 멈춘다.
@@ -1209,6 +1219,7 @@ Android 11 이하에서 밟을 길을 Android 12 이상의 기기에서 흉내 �
 
 `adb`는 Windows 쪽에서 쓴다 (`winget install Google.PlatformTools`). WSL에서 USB를
 보려면 usbipd가 더 든다. 시험 파일은 `\\wsl.localhost\<배포판>\...`로 바로 올린다.
+Mac에서 세웠다면 SDK의 `platform-tools/adb`를 그대로 쓴다 (8.8).
 
 
 ### 8.7 생산자의 경로를 싣지 않는다
@@ -1251,6 +1262,70 @@ rust 쪽을 빌드 때 고치지 않는 것은, Bazel의 C++과 rustc 양쪽에 
 `c:\users\<사용자>`와 사용자 이름 폴더 아래의 저장소 경로를 놓쳤다. 지금은 두 대상의
 Release·Debug 모두 이 검사를 지나고, 따로 훑어도 사용자 이름이 대소문자 어느 쪽으로도
 나오지 않는다.
+
+
+### 8.8 Mac에서 세운다 (2026-11-25)
+
+Apple Silicon Mac에서도 같은 다섯 줄로 선다. WSL 갈래는 그대로 둔다 — 둘 중 어느 쪽에서
+세워도 같은 패치·같은 NDK·같은 lock이다. 실측은 macOS 27.2(arm64, Apple M5 Ultra), NDK
+r27d(SDK Manager가 받은 `27.3.13750724`), Skia 157(`174579d74e`)에서 했다.
+
+| 항목 | 비고 |
+| --- | --- |
+| NDK r27d | Android Studio의 SDK Manager(SDK Tools > NDK, "Show Package Details")에서 `27.3.13750724`를 받는다. `~/Library/Android/sdk/ndk/27.3.13750724`에 놓이고 스크립트가 거기를 찾는다. Mac의 prebuilt는 이름이 `darwin-x86_64`지만 유니버설 바이너리라 arm64에서 그대로 돈다 |
+| `adb` | SDK의 `platform-tools`. 기기·에뮬레이터 확인(8.6)에만 든다 |
+| 그 밖 | 9.2와 같다 — Xcode(Bazel의 exec 도구를 mac 도구사슬이 세운다), `pwsh`, `bazelisk`, Skia가 받는 `gn`·`ninja` |
+
+JDK는 들지 않는다. 빌드는 NDK의 clang과 Bazel만 쓴다 — `JAVA_HOME`도 시스템 JDK도 없는
+Mac에서 섰다. Java가 드는 것은 SDK Manager(Android Studio, `sdkmanager`)뿐이고, Android
+Studio에 든 JBR로 충분하다. submodule은 8.2의 목록 그대로다.
+
+```bash
+pwsh scripts/build_skia.ps1 -Target android-arm64 -Configuration Release -RustPng
+pwsh scripts/build_skia.ps1 -Target android-arm64 -Configuration Debug   -RustPng
+pwsh scripts/verify_skia_root.ps1 -Target android-arm64
+pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Release -Destination build/skia-package-android-arm64 -Archive
+pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Debug -Destination build/skia-package-android-arm64-debug -Archive
+pwsh scripts/probe_features.ps1 -Target android-arm64 -PackageRoot build/skia-package-android-arm64 -Configuration Release
+pwsh scripts/probe_features.ps1 -Target android-arm64 -PackageRoot build/skia-package-android-arm64-debug -Configuration Debug
+```
+
+**`-Destination`을 준다.** 기본 자리 `build/skia-package`는 mac-arm64 패키지의 것이라, 한
+Mac에서 둘을 싸면 서로 덮는다 (iOS와 같은 이유).
+
+Linux와 다른 것은 셋이다.
+
+- **패치가 하나 더 든다.** Bazel의 exec 도구(rules_rust의 process_wrapper, Cargo build
+  script, proc macro)는 Mac에서 돌아야 하므로 Skia의 mac 도구사슬이 링크하고, 그것이
+  현재 Xcode에서 서려면 `rust-mac-toolchain`(9장)이 든다. `build_skia.ps1`이 호스트를 보고
+  건다. 산출물(정적 라이브러리)은 링크되지 않으므로 그 링커와 무관하다.
+- **`toolchain.json`과 `VERSION.json`이 `ndk_host`를 적는다** (`darwin-x86_64`). 컴파일러는
+  Linux와 같은 빌드(`Android (13691557 …) clang version 18.0.4`)다. `pack_skia.ps1`은 이
+  값으로 같은 NDK의 `llvm-ar`·`llvm-objcopy`·`llvm-nm`을 고른다 — 값이 없는 옛 기록은
+  `linux-x86_64`로 본다.
+- **`MODULE.bazel.lock`이 바뀌지 않는다.** NDK 확장은 reproducible이고 crate 확장의 결과는
+  `android-triples` 패치에 실린 그대로 쓰여, crate 판번이 Linux와 같다.
+  `refresh_rust_licenses.ps1`로 Mac에서 다시 뜬 고지 사본이 WSL에서 뜬 것과 한 줄도 다르지
+  않았다 (crate 25개).
+
+결과 (Bazel 캐시가 데워진 뒤, 두 구성 빌드 약 2분):
+
+| 볼 자리 | 실제 |
+| --- | --- |
+| 검증 | `verify_skia_root.ps1` 통과. 아카이브가 모두 AArch64, NDK와 rust 브리지 NDK가 모두 r27d |
+| rust 아카이브 | 650개를 걷고 강한 중복 0 — Linux와 같은 수다 (8.5) |
+| 생산자 경로 | 없음 (`pack_skia.ps1`의 검사, Release·Debug) |
+| 자산 | `skia-prep-174579d74ec7-r1-android-arm64-release.zip` 18.5 MB(푼 뒤 59.8 MB), `-debug.zip` 57.2 MB(276.9 MB) |
+| 실행 파일 크기 | base Release 9,130,432 B, Debug 28,814,992 B. WSL에서 세운 157 r1(`b94213a11b`)보다 +1,960 B, +12,032 B이고 기능마다의 증분도 수백 B 안이다. commit이 함께 바뀌어(7.3) 호스트의 몫만 떼어 내지는 못했다 |
+| 기기 | 에뮬레이터(arm64 AVD, Android 17·API 37)에서 기능 probe 열 갈래와 `android_probe` 넷이 Release·Debug 모두 통과했다. `vulkan`은 에뮬레이터의 gfxstream으로 Ganesh를 돌렸다 |
+
+에뮬레이터는 실기기를 갈음하지 않는다 — GPU가 호스트의 것을 거쳐 오고, 글꼴 목록도
+이미지마다 다르다 (`NotoColorEmojiLegacy.ttf`·`NotoSerifKhmer-Regular.otf`가 없고
+`/product/etc/fonts_customization.xml`이 없다는 디버그 로그가 남았다. Skia의 경고는
+없었다). 실기기에서는 이 Mac에서 세운 패키지를 아직 돌리지 않았다.
+
+**WSL 갈래는 이번에 다시 세우지 않았다.** `android-ndk` 패치가 경로를 `prebuilt/host`로
+바꿨으므로 그쪽도 한 번 세워 보아야 확인이 된다.
 
 
 ## 9. macOS 대상 (2026-11-24)
