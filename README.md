@@ -17,9 +17,11 @@ bazel 캐시 15 GB — 을 이 저장소 하나가 떠안는다. `luil`을 쓰�
 | `android-arm64` (157 r1) | Linux (WSL2) | NDK r27d clang | Vulkan | 18.5 MB · 57.2 MB |
 | `mac-arm64` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.3 MB |
 | `ios-arm64` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.4 MB · 177.1 MB |
-| `ios-arm64-simulator` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.2 MB |
+| `ios-arm64-simulator` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.3 MB |
 
-Skia는 157(`b94213a11b`, chrome/m157)이다.
+Skia는 157의 m157 브랜치 머리(`174579d74e`, 2026-11-18)다. macOS·iOS 세 대상은 이 commit으로
+세웠고, `win-x64`·`android-arm64`는 아직 157 분기점(`b94213a11b`)의 r1이다 — 각자의
+호스트에서 다시 세워야 같은 commit이 된다 ([docs/skia-build.md](docs/skia-build.md) 7.3).
 
 모든 대상이 SVG(`SkSVGDOM`), 텍스트 모양 잡기(HarfBuzz·시스템 ICU·SkParagraph),
 ICU가 없는 플랫폼의 fallback(libgrapheme), Skottie, AVIF 디코드를 **기능별로 떨어진

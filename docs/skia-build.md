@@ -955,6 +955,32 @@ android-arm64`)에서는 세우기만 하고 adb로 기기에서 돌린다 — �
 걷기(8.5), 같은 빌드를 다시 싸면 같은 zip이 나오는 결정적 패키징(publishing.md),
 libgrapheme fallback(6.4).
 
+### 7.3 실측 — 157 분기점 → m157 머리 (2026-11-25)
+
+`b94213a11b`(chrome/m157 분기 직후, 2026-10-13)에서 `174579d74e`(chrome/m157 머리,
+2026-11-18)로 옮겼다. 밀번이 같은 브랜치 안의 이동이라 **가장 조용한 갱신이다.** 사이에
+든 것은 체리픽 38개이고, 대부분이 메모리 안전·견고성 수정이다 — CPU 래스터
+(`RunBasedAdditiveBlitter`·AAA heap overflow, `SkRgnBuilder` OOB write), 글리프(SDF의 정수
+overflow, `SkScalerContext` 경계), SkSL(잘못된 형 거절, RP 슬롯 overflow), Ganesh(Vulkan
+device lost·`vkWaitForFences`, 서브셋 clamp, `GrResourceCache`). Graphite 쪽 열 남짓은 우리가
+끄고 있어 상관없다.
+
+| 볼 자리 | 실제 |
+| --- | --- |
+| external commit | 그대로다 — `DEPS`가 바뀌지 않았다 |
+| GN args·`.gn` | 그대로다. `BUILD.gn`·`gn/`에서 바뀐 것은 테스트 목록 세 줄뿐이다 |
+| 공개 API | `include/`와 `modules/*/include/`가 바이트까지 같다 |
+| 패치 | 열셋 모두 그대로 붙는다. `MODULE.bazel*`이 그대로라 crate와 rust 고지도 그대로다 |
+| rust 아카이브 | 걷는 수가 같다 (Release 586개, 남는 것은 weak `___clang_call_terminate` 하나, 9.5) |
+| 크기 | 기존 목록만 링크한 base가 mac·시뮬레이터 Release +136 B, 기기 Release +152 B |
+| probe | mac Release·Debug, 시뮬레이터 Release·Debug에서 열한 갈래 모두 `passed`, 기기는 `built` |
+
+판번은 이름의 commit이 바뀌므로 다시 r1이다 (`skia-prep-174579d74ec7-r1-*`).
+
+**이 갱신은 macOS·iOS 세 대상에서만 세워 확인했다.** `win-x64`·`android-arm64`는 각자의
+호스트에서 다시 세워야 하고, 그때까지 그 둘의 발행 자산은 `b94213a11b3a-r1`이다. 픽셀을 바이트까지
+맞대는 `bench_skia.ps1`은 MSVC 소비자를 쓰므로 Windows에서 다시 세울 때 함께 돌린다.
+
 ## 8. Android 대상 (2026-10-02)
 
 `-Target android-arm64`가 Android용 패키지를 세운다. 발행하는 갈래는 Windows와 같은
@@ -1231,8 +1257,8 @@ Release·Debug 모두 이 검사를 지나고, 따로 훑어도 사용자 이름
 
 `-Target mac-arm64`가 Apple Silicon Mac용 패키지를 세운다. 발행하는 갈래는 다른 대상과
 같은 rust png다. 이 장의 실측은 macOS 27.2(arm64), Xcode 27.2(Apple clang 21), Skia
-157(`b94213a11b`)에서 했다. 결과물이 그 Mac에서 기능 probe 열한 갈래를 Release·Debug
-모두 통과했다 (9.6).
+157(`b94213a11b`)에서 했고, m157 머리(`174579d74e`)로 옮기며 다시 세웠다 (7.3). 결과물이 그
+Mac에서 기능 probe 열한 갈래를 Release·Debug 모두 통과했다 (9.6).
 
 Intel Mac(`mac-x64`)은 세우지 않는다. macOS 27이 Apple Silicon만 지원하고, Skia의 GN과
 Bazel이 x64 갈래를 갖고 있어 뒷날 더하는 길은 열려 있다.
@@ -1293,8 +1319,8 @@ pwsh scripts/probe_features.ps1 -Target mac-arm64 -PackageRoot build/skia-packag
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
-| `skia-prep-b94213a11b3a-r1-mac-arm64-release.zip` | 11.5 MB | 32.5 MB |
-| `skia-prep-b94213a11b3a-r1-mac-arm64-debug.zip` | 177.3 MB | 694.0 MB |
+| `skia-prep-174579d74ec7-r1-mac-arm64-release.zip` | 11.5 MB | 32.5 MB |
+| `skia-prep-174579d74ec7-r1-mac-arm64-debug.zip` | 177.3 MB | 694.1 MB |
 
 Debug가 큰 것은 Mach-O의 DWARF가 압축되지 않기 때문이다 (`libskia.a` 380 MB,
 `libharfbuzz.a` 148 MB). Apple의 ld는 압축된 디버그 섹션을 받지 않아 `-gz`를 쓸 수 없다.
@@ -1421,19 +1447,19 @@ Xcode의 `ar d`·`ranlib`가 한다.
 한다 — 옛한글 조합은 기본 한글 글꼴(Apple SD Gothic Neo)에 없어 세 클러스터로 남고,
 ZWJ 가족 이모지는 Apple Color Emoji가 합자를 가져 하나로 나온다.
 
-Release 실행 파일 크기 (`-dead_strip`, 바이트):
+Release 실행 파일 크기 (`-dead_strip`, 바이트, `174579d74e`):
 
 | 갈래 | 크기 | base 대비 | 링크된 표지 |
 | --- | --- | --- | --- |
-| base | 3,590,624 | | |
-| png_encode | 3,740,648 | +150,024 | png encode |
-| jpeg_encode | 3,905,352 | +314,728 | jpeg encode |
-| svg | 4,268,640 | +678,016 | expat, svg |
-| text | 4,979,440 | +1,388,816 | harfbuzz |
-| avif | 5,509,552 | +1,918,928 | avif |
-| skottie | 4,422,008 | +831,384 | skottie |
-| text_fallback | 5,292,152 | +1,701,528 | harfbuzz |
-| metal | 5,671,984 | +2,081,360 | |
+| base | 3,590,768 | | |
+| png_encode | 3,757,304 | +166,536 | png encode |
+| jpeg_encode | 3,905,496 | +314,728 | jpeg encode |
+| svg | 4,268,800 | +678,032 | expat, svg |
+| text | 4,996,112 | +1,405,344 | harfbuzz |
+| avif | 5,509,696 | +1,918,928 | avif |
+| skottie | 4,422,008 | +831,240 | skottie |
+| text_fallback | 5,292,328 | +1,701,560 | harfbuzz |
+| metal | 5,672,800 | +2,082,032 | |
 
 base에 어떤 표지도 링크되지 않는다 — 기능을 쓰지 않는 소비자에게 기능 아카이브가
 들어오지 않는다는 6장의 원칙이 mac에서도 선다.
@@ -1462,7 +1488,8 @@ iPhone·iPad용 패키지다. 대상이 둘이다.
 배치는 다른 대상과 같다 — xcframework가 아니라 Skia 트리 모양의 zip 하나씩이다. 두
 패키지를 xcframework로 묶을지는 소비자의 몫이다. x86_64 시뮬레이터와 arm64e는 내지 않는다.
 발행 갈래는 다른 대상과 같은 rust png다. 이 장의 실측은 macOS 27.2(arm64), Xcode 27.2,
-iOS SDK 27.2에서 했다.
+iOS SDK 27.2에서 했다. Skia는 157 분기점(`b94213a11b`)에서 처음 세웠고 m157 머리(`174579d74e`)로
+옮기며 다시 세웠다 (7.3).
 
 ### 10.1 준비
 
@@ -1490,10 +1517,10 @@ pwsh scripts/pack_skia.ps1 -Target ios-arm64 -Configuration Debug -Destination b
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
-| `skia-prep-b94213a11b3a-r1-ios-arm64-release.zip` | 11.4 MB | 32.3 MB |
-| `skia-prep-b94213a11b3a-r1-ios-arm64-debug.zip` | 177.1 MB | 693.8 MB |
-| `skia-prep-b94213a11b3a-r1-ios-arm64-simulator-release.zip` | 11.5 MB | 32.6 MB |
-| `skia-prep-b94213a11b3a-r1-ios-arm64-simulator-debug.zip` | 177.2 MB | 694.3 MB |
+| `skia-prep-174579d74ec7-r1-ios-arm64-release.zip` | 11.4 MB | 32.3 MB |
+| `skia-prep-174579d74ec7-r1-ios-arm64-debug.zip` | 177.1 MB | 693.9 MB |
+| `skia-prep-174579d74ec7-r1-ios-arm64-simulator-release.zip` | 11.5 MB | 32.6 MB |
+| `skia-prep-174579d74ec7-r1-ios-arm64-simulator-debug.zip` | 177.3 MB | 694.4 MB |
 
 크기와 아카이브 목록은 mac과 같다. 라이브러리 이름도 같다 — `features.json`의 `ios-arm64`·
 `ios-arm64-simulator` 목록은 `mac-arm64`의 것을 그대로 옮겼다. Bazel 캐시는 mac·iOS 둘을
@@ -1580,15 +1607,15 @@ Ganesh를 돌렸고, `text`는 시뮬레이터의 `libicucore`를 열었다.
 돌리려면 서명된 앱 꾸러미가 든다. 열한 갈래가 Release·Debug 모두 경고 없이 링크됐다. 기기
 위의 실행은 아직 확인하지 않았다.
 
-Release 실행 파일 크기 (바이트, `-dead_strip`):
+Release 실행 파일 크기 (바이트, `-dead_strip`, `174579d74e`):
 
 | 갈래 | 기기 | 시뮬레이터 |
 | --- | --- | --- |
-| base | 3,577,656 | 3,588,592 |
-| svg | 4,233,624 | 4,249,680 |
-| text | 4,920,648 | 4,977,216 |
-| avif | 5,366,520 | 5,506,720 |
-| skottie | 4,418,368 | 4,435,864 |
-| metal | 5,641,400 | 5,668,416 |
+| base | 3,577,808 | 3,588,736 |
+| svg | 4,233,776 | 4,266,336 |
+| text | 4,920,808 | 4,977,360 |
+| avif | 5,366,672 | 5,506,880 |
+| skottie | 4,418,360 | 4,435,864 |
+| metal | 5,642,184 | 5,669,200 |
 
 base에 기능 표지가 하나도 링크되지 않는 것은 다른 대상과 같다.
