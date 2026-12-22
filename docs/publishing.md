@@ -112,6 +112,7 @@ CPU 래스터 파이프라인이 SIMD 경로로 서는 것이다. 번호는 `pac
 
 | 대상 | 판번 | 무엇인가 |
 | --- | --- | --- |
+| `mac-arm64`·`ios-arm64`·`ios-arm64-simulator`·`android-arm64` | 160 r1 (`55ad93ee3cf7`) | Skia 160. 상류가 지운 libavif 코덱을 패치로 되살려 AVIF가 그대로 읽힌다. 소비자는 flush 뒤에 `abandoned()`를 확인한다 ([skia-build.md](skia-build.md) 7.4). `win-x64`는 아직이다 |
 | `mac-arm64`·`ios-arm64`·`ios-arm64-simulator` | 157 r1 (`174579d74ec7`) | m157 브랜치 머리로 옮겼다 — 체리픽 38개, 대부분 메모리 안전 수정. 공개 헤더·`DEPS`·패치는 그대로다 ([skia-build.md](skia-build.md) 7.3) |
 | `mac-arm64`·`ios-arm64`·`ios-arm64-simulator` | 157 r1 (`b94213a11b3a`) | 첫 macOS·iOS 패키지 |
 | `win-x64` | 157 r1 | Skia 157. 텍스트 fallback(libgrapheme) 아카이브를 더했다. rust 아카이브의 중복을 걷었고, 다시 싸면 같은 zip이 나온다 |
@@ -290,12 +291,14 @@ pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Debug -Destinati
 **기능 probe도 기기에서 돌린다.** `probe_features.ps1 -Target android-arm64`가 기능마다
 실행 파일을 세우고(실행하지는 않는다), adb로 올려 돌린다. 시험 이미지가 박혀 있어 실행
 파일 하나로 돈다. r2는 android_probe와 기능 probe 열 갈래가 Release·Debug 모두 통과했고,
-157 r1은 `text_fallback`을 더한 열한 갈래가 통과했다.
+157 r1과 160 r1은 `text_fallback`을 더한 열한 갈래가 통과했다 (160은 에뮬레이터에서).
 
 실측:
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
+| `skia-prep-55ad93ee3cf7-r1-android-arm64-release.zip` (Skia 160, Mac에서) | 18.6 MB | 60.0 MB |
+| `skia-prep-55ad93ee3cf7-r1-android-arm64-debug.zip` | 57.9 MB | 280.6 MB |
 | `skia-prep-174579d74ec7-r1-android-arm64-release.zip` (Skia 157, Mac에서) | 18.5 MB | 59.8 MB |
 | `skia-prep-174579d74ec7-r1-android-arm64-debug.zip` | 57.2 MB | 276.9 MB |
 | `skia-prep-b94213a11b3a-r1-android-arm64-release.zip` (Skia 157) | 18.5 MB | 59.8 MB |
@@ -352,20 +355,20 @@ pwsh scripts/probe_features.ps1 -Target mac-arm64 -PackageRoot build/skia-packag
 **기능 probe가 이 Mac에서 바로 돈다.** Android와 달리 기기가 따로 없다. 열한 갈래가
 Release·Debug 모두 `passed`여야 올린다. `metal` 갈래가 이 Mac의 GPU로 Ganesh를 돌린다.
 
-157 r1 (`174579d74ec7`, 2026-11-25):
+160 r1 (`55ad93ee3cf7`, 2026-12-22):
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
-| `skia-prep-174579d74ec7-r1-mac-arm64-release.zip` | 11.5 MB | 32.5 MB |
-| `skia-prep-174579d74ec7-r1-mac-arm64-debug.zip` | 177.3 MB | 694.1 MB |
+| `skia-prep-55ad93ee3cf7-r1-mac-arm64-release.zip` | 11.6 MB | 32.7 MB |
+| `skia-prep-55ad93ee3cf7-r1-mac-arm64-debug.zip` | 181.6 MB | 717.9 MB |
 
 **태그에 대상을 넣는다** (7장과 같은 이유).
 
 ```bash
-gh release create skia-157-174579d74ec7-mac-arm64-r1 \
-    build/skia-prep-174579d74ec7-r1-mac-arm64-release.zip \
-    build/skia-prep-174579d74ec7-r1-mac-arm64-debug.zip \
-    --title "Skia 157 (174579d74ec7) mac-arm64 r1" \
+gh release create skia-160-55ad93ee3cf7-mac-arm64-r1 \
+    build/skia-prep-55ad93ee3cf7-r1-mac-arm64-release.zip \
+    build/skia-prep-55ad93ee3cf7-r1-mac-arm64-debug.zip \
+    --title "Skia 160 (55ad93ee3cf7) mac-arm64 r1" \
     --latest=false \
     --notes-file NOTES.md
 ```
@@ -392,17 +395,17 @@ pwsh scripts/probe_features.ps1 -Target ios-arm64 -PackageRoot build/skia-packag
 (`xcrun simctl boot "iPhone 18 Pro"`, 그리고 `-Simulator "iPhone 18 Pro"`). 기기용 probe는
 링크까지만 본다. 열한 갈래가 모두 `passed`(시뮬레이터)·`built`(기기)여야 올린다.
 
-157 r1 (`174579d74ec7`, 2026-11-25):
+160 r1 (`55ad93ee3cf7`, 2026-12-22):
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
-| `skia-prep-174579d74ec7-r1-ios-arm64-release.zip` | 11.4 MB | 32.3 MB |
-| `skia-prep-174579d74ec7-r1-ios-arm64-debug.zip` | 177.1 MB | 693.9 MB |
-| `skia-prep-174579d74ec7-r1-ios-arm64-simulator-release.zip` | 11.5 MB | 32.6 MB |
-| `skia-prep-174579d74ec7-r1-ios-arm64-simulator-debug.zip` | 177.3 MB | 694.4 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-release.zip` | 11.4 MB | 32.4 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-debug.zip` | 181.5 MB | 717.6 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-simulator-release.zip` | 11.5 MB | 32.6 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-simulator-debug.zip` | 181.6 MB | 718.2 MB |
 
 **태그에 대상을 넣는다** (7장과 같은 이유). 판번을 대상마다 세므로 기기와 시뮬레이터의 태그도
-따로다: `skia-157-174579d74ec7-ios-arm64-r1`, `skia-157-174579d74ec7-ios-arm64-simulator-r1`.
+따로다: `skia-160-55ad93ee3cf7-ios-arm64-r1`, `skia-160-55ad93ee3cf7-ios-arm64-simulator-r1`.
 `gh release create`의 꼴은 8장과 같고, `--latest=false`를 준다.
 
 luil에는 아직 iOS 핀이 없다. 소비자는 framework 다섯을 링크하고 `SK_METAL`을 정의하며, 기기용과

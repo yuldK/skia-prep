@@ -14,14 +14,17 @@ bazel 캐시 15 GB — 을 이 저장소 하나가 떠안는다. `luil`을 쓰�
 | 대상 | 세우는 곳 | 컴파일러 | GPU | Release · Debug zip |
 | --- | --- | --- | --- | --- |
 | `win-x64` (157 r1) | Windows | clang-cl | Direct3D | 21.1 MB · 148.2 MB (+ Release 심볼 84.9 MB) |
-| `android-arm64` (157 r1) | Linux (WSL2) 또는 macOS (Apple Silicon) | NDK r27d clang | Vulkan | 18.5 MB · 57.2 MB |
-| `mac-arm64` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.3 MB |
-| `ios-arm64` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.4 MB · 177.1 MB |
-| `ios-arm64-simulator` (157 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 177.3 MB |
+| `android-arm64` (160 r1) | Linux (WSL2) 또는 macOS (Apple Silicon) | NDK r27d clang | Vulkan | 18.6 MB · 57.9 MB |
+| `mac-arm64` (160 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.6 MB · 181.6 MB |
+| `ios-arm64` (160 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.4 MB · 181.5 MB |
+| `ios-arm64-simulator` (160 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 181.6 MB |
 
-Skia는 157의 m157 브랜치 머리(`174579d74e`, 2026-11-18)다. macOS·iOS 세 대상은 이 commit으로
-세웠고, `win-x64`·`android-arm64`는 아직 157 분기점(`b94213a11b`)의 r1이다 — 각자의
-호스트에서 다시 세워야 같은 commit이 된다 ([docs/skia-build.md](docs/skia-build.md) 7.3).
+Skia는 160의 m160 브랜치 머리(`55ad93ee3c`, 2026-12-18)다. macOS·iOS·Android 네 대상은 이
+commit으로 세웠고, `win-x64`는 아직 157 분기점(`b94213a11b`)의 r1이다 — Windows 호스트에서 다시
+세워야 같은 commit이 된다 ([docs/skia-build.md](docs/skia-build.md) 7.4).
+
+Skia는 159에서 libavif 코덱을 지웠다. AVIF 디코드는 이 저장소의 패치가 되살린 것이고,
+libavif·libgav1·libyuv의 갱신도 이 저장소가 직접 챙긴다 (같은 문서 6.3).
 
 모든 대상이 SVG(`SkSVGDOM`), 텍스트 모양 잡기(HarfBuzz·시스템 ICU·SkParagraph),
 ICU가 없는 플랫폼의 fallback(libgrapheme), Skottie, AVIF 디코드를 **기능별로 떨어진
@@ -141,7 +144,7 @@ pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Debug -Destinati
 Mac에서는 mac 패키지와 자리가 겹치지 않게 `pack_skia.ps1`에
 `-Destination build/skia-package-android-arm64`(Debug는 `-debug`를 붙여)를 준다.
 
-Skia 157을 그대로는 세울 수 없어 패치 셋을 건다 (Bazel이 쓰는 NDK, Rust·crate의 대상
+Skia를 그대로는 세울 수 없어 패치 셋을 건다 (Bazel이 쓰는 NDK, Rust·crate의 대상
 목록, Bazel에 넘기는 플랫폼, Mac에서는 mac 도구사슬 하나 더). 소비자는 `-landroid -llog`로 링크해야 하고, Vulkan 메모리
 할당기를 직접 넘겨야 한다. `-Wl,--allow-multiple-definition`은 157 r1부터 필요 없다.
 준비와 실측과 소비자의 계약은 [docs/skia-build.md](docs/skia-build.md) 8장에 있다.
@@ -164,8 +167,8 @@ pwsh scripts/pack_skia.ps1 -Target mac-arm64 -Configuration Debug -Destination b
 pwsh scripts/probe_features.ps1 -Target mac-arm64 -PackageRoot build/skia-package -Configuration Release
 ```
 
-배포 하한은 macOS 11이다. rust 갈래에는 패치가 하나 든다 — Skia가 받아 쓰는 lld 22가
-macOS 27 SDK의 `.tbd`를 읽지 못해 Bazel이 Xcode의 `ld`로 링크하게 하고, Bazel C++의
+배포 하한은 macOS 11이다. rust 갈래에는 패치가 하나 든다 — Bazel이 Xcode의
+`ld`로 링크하게 하고(Skia 157이 받던 lld 22가 macOS 27 SDK의 `.tbd`를 읽지 못했다), Bazel C++의
 하한을 GN과 같은 11로 맞춘다. 소비자는 framework 다섯(`CoreFoundation`·`CoreGraphics`·
 `CoreText`·`Metal`·`Foundation`)을 링크하고 `SK_METAL`을 정의한다. 기능 probe가 그 Mac에서
 바로 돌아 열한 갈래(Metal 포함)가 Release·Debug 모두 통과했다. 자세한 것은
@@ -185,8 +188,8 @@ pwsh scripts/pack_skia.ps1 -Target ios-arm64 -Configuration Debug -Destination b
 ```
 
 패치가 셋 더 든다 — arm64e를 빼는 것(Skia는 iOS arm64를 arm64 + arm64e fat으로 세운다),
-runtime ICU가 iOS의 `libicucore`도 여는 것, 그리고 rust png를 iOS용으로 세우는 것(Skia 157의
-iOS Bazel 도구사슬은 등록조차 되지 않아, mac의 clang 22에 iOS SDK를 물린다. crate lock째 담는다).
+runtime ICU가 iOS의 `libicucore`도 여는 것, 그리고 rust png를 iOS용으로 세우는 것(Skia의
+iOS Bazel 도구사슬은 등록조차 되지 않아, mac의 clang에 iOS SDK를 물린다. crate lock째 담는다).
 mac과 iOS를 한 Skia 트리에서 번갈아 세워도 된다 — 스크립트가 그 빌드가 쓰지 않는 패치를 먼저
 뺀다. 소비자가 링크할 framework는 mac과 같은 다섯이다. 기능 probe가 시뮬레이터(iPhone·iPad)에서
 열한 갈래 모두 돌았고, 기기용은 링크까지 확인했다. 자세한 것은

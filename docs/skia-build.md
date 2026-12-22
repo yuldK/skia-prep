@@ -113,7 +113,9 @@ commit은 위의 다른 submodule처럼 이 저장소가 고정한 것이다 (`g
 `libpng`과 `zlib`은 기본(libpng) png 구성만 쓴다. `-RustPng`으로 빌드한다면 둘은
 필요하지 않다 (5.2).
 
-commit은 Skia의 `DEPS`에 적힌 것과 같게 고정한다. `libjpeg-turbo`·`libwebp`·`zlib`은
+commit은 Skia의 `DEPS`에 적힌 것과 같게 고정한다. **`libavif`·`libgav1`·`libyuv`만 예외다** —
+Skia가 159에서 `DEPS`에서 지워 이 저장소의 핀이 유일하다 (157의 `DEPS`에 있던 commit 그대로다.
+6.3). `libjpeg-turbo`·`libwebp`·`zlib`은
 GitHub 대응물이 Skia의 `BUILD.gn`이 기대하는 구조와 달라(chromium 포크가 `jconfig.h`
 같은 생성 파일을 함께 담는다) `chromium.googlesource.com`을, `libpng`은
 `skia.googlesource.com`을 그대로 쓴다. `wuffs`·`libavif`는 GitHub 원본
@@ -212,16 +214,16 @@ Skia 저장소의 `.gitignore`가 `third_party/externals`를 무시하므로 sub
 아카이브와 떼어 놓기 위한 것이고, 이유는 6장에 있다.
 
 ```powershell
-git -C third_party\skia apply ..\patches\skia-157-separable-avif.patch
-git -C third_party\skia apply ..\patches\skia-157-skshaper-legacy-split.patch
-git -C third_party\skia apply ..\patches\skia-157-runtime-icu-system.patch
-git -C third_party\skia apply ..\patches\skia-157-module-archives.patch
-git -C third_party\skia apply ..\patches\skia-157-separable-libgrapheme.patch
+git -C third_party\skia apply ..\patches\skia-160-separable-avif.patch
+git -C third_party\skia apply ..\patches\skia-160-skshaper-legacy-split.patch
+git -C third_party\skia apply ..\patches\skia-160-runtime-icu-system.patch
+git -C third_party\skia apply ..\patches\skia-160-module-archives.patch
+git -C third_party\skia apply ..\patches\skia-160-separable-libgrapheme.patch
 ```
 
 | 패치 | 하는 일 |
 | --- | --- |
-| `separable-avif` | AVIF 디코더를 skia 밖의 `avif_decoder`로 세운다 (`skia_prep_avif_archive`). `skia_use_libavif`는 SkCodec의 기본 목록에 AVIF를 넣어 모든 소비자가 libavif·libgav1·libyuv를 링크하게 만든다 |
+| `separable-avif` | Skia가 159에서 지운 libavif 코덱(`SkAvifCodec`)과 그 `third_party` 빌드 파일을 되살리고, skia 밖의 `avif_decoder`로 세운다 (`skia_prep_avif_archive`). SkCodec의 기본 목록에는 넣지 않는다 — 넣으면 모든 소비자가 libavif·libgav1·libyuv를 링크한다 (6.3) |
 | `skshaper-legacy-split` | HarfBuzz·SkUnicode를 부르는 옛 SkShaper 함수를 `SkShaper_legacy.cpp`로 옮긴다. SVG가 부르는 `MakeFontMgrRunIterator`와 한 오브젝트였다 |
 | `runtime-icu-system` | runtime ICU 로더가 Android의 `libicu.so`와 Windows의 `icu.dll`을 연다. 환경 변수 `SKIA_PREP_ICU_DISABLE`가 있으면 아무것도 열지 않는다 (6.4) |
 | `module-archives` | 모듈 아카이브가 자기 오브젝트만 담는다. 그리고 `:skia`가 pathops를 직접 담는다 |
@@ -232,8 +234,8 @@ git -C third_party\skia apply ..\patches\skia-157-separable-libgrapheme.patch
 `-RustPng` 구성은 두 개가 더 필요하다.
 
 ```powershell
-git -C third_party\skia apply ..\patches\skia-157-bazel-rust-windows-outputs.patch
-git -C third_party\skia apply ..\patches\skia-157-bazel-rust-windows-debug-crt.patch
+git -C third_party\skia apply ..\patches\skia-160-bazel-rust-windows-outputs.patch
+git -C third_party\skia apply ..\patches\skia-160-bazel-rust-windows-debug-crt.patch
 ```
 
 Windows bazel은 `rust/png/ffi_rs.lib`과 `…/cxx_cc.lib`(MSVC 이름)을 내는데 GN의 복사 단계는 `libffi_rs.a`·`libcxx_cc.a`(Linux·mac 이름)를 찾는다. **bazel이 성공한 뒤** 복사에서 죽으므로 원인이 멀어 보인다. 출처 경로 두 줄만 바꾸고 목적지 이름은 그대로 두어, 소비자의 산출물 목록(luil의 `LUIL_SKIA_COMPONENTS`)은 바뀌지 않는다.
@@ -304,7 +306,7 @@ Android의 둘)에는 png와 zlib이 없고, `png-libpng.gn`이나 `png-rust.gn`
 | `skia_use_partition_alloc = false` | 기본값이 `is_clang`이다. 도구사슬을 바꾸는 것만으로 켜져 `partition_alloc` external을 새로 요구하고 (없으면 `gn gen`이 거기서 죽는다), Skia 안의 `raw_ptr`을 noop에서 실물로 바꾼다 (실측) |
 | `skia_use_system_expat = false`<br>(`skia_use_system_harfbuzz`·`skia_use_system_icu`도 같다) | `third_party/expat/BUILD.gn`의 기본값이 `is_official_build`다. 위의 코덱과 같은 함정이다 |
 | `skia_pdf_subset_harfbuzz = false` | 기본값이 `skia_use_harfbuzz`다. PDF를 끄므로 지금은 뜻이 없지만, 켜 둔 채 PDF를 켜면 harfbuzz가 skia.lib 안으로 들어간다 |
-| `skia_use_libavif = false`<br>`skia_prep_avif_archive = true` | 앞엣것은 AVIF를 skia의 기본 디코더 목록에 넣는다. 뒤엣것(패치의 인자)이 같은 디코더를 따로 된 아카이브로 세운다 (6.3) |
+| `skia_use_crabbyavif = false`<br>`skia_prep_avif_archive = true` | 앞엣것은 AVIF를 skia의 기본 디코더 목록에 넣고 CrabbyAvif를 요구한다. 뒤엣것(패치의 인자)이 libavif 디코더를 따로 된 아카이브로 세운다 (6.3). 158까지 있던 `skia_use_libavif`는 Skia에서 없어졌다 |
 | `skia_use_runtime_icu = true` | SkUnicode가 ICU를 실행 시점에 연다. 기본 갈래(`skia_use_icu`만)는 ICU를 소스째 컴파일하고 Windows에서 `icudtl.dat`(수십 MB)를 실행 파일 옆에서 읽는다 (6.4) |
 | `skia_use_libgrapheme = true` | ICU를 열 수 없는 플랫폼의 fallback(`skunicode_libgrapheme`)을 세운다. 기본 SkUnicode는 여전히 ICU다 — 이 인자는 아카이브 하나를 더할 뿐이다 (6.4) |
 | `skia_enable_packed_422_yuv = false` | 157의 `.gn`이 켠다. 켜 두면 공개 정의 `SK_ENABLE_YUVA_PACKED_422`가 붙어 `SkYUVAInfo::PlaneConfig`에 `kYUYV`가 들고 인라인 함수가 달라진다. 소비자가 같은 정의 없이 헤더를 읽으면 라이브러리와 어긋난다. `verify_skia_root.ps1`이 이 인자를 막는다 |
@@ -389,9 +391,9 @@ Skia 152에서 rust png는 **선다** (157에서도 같은 넷으로 선다). AP
 확인했다. 필요한 것은 넷이다.
 
 1. **`bazelisk.exe`** (1장). launcher로는 안 된다 — 5.2에 이유가 있다.
-2. **`skia-157-bazel-rust-windows-outputs.patch`** — 스크립트가 `-RustPng`일 때만
+2. **`skia-160-bazel-rust-windows-outputs.patch`** — 스크립트가 `-RustPng`일 때만
    적용한다 (4.2).
-3. **`skia-157-bazel-rust-windows-debug-crt.patch`** — Debug에서 Bazel C++ bridge를
+3. **`skia-160-bazel-rust-windows-debug-crt.patch`** — Debug에서 Bazel C++ bridge를
    `/MTd` ABI(iterator level 2)로 맞춘다.
 4. **`ws2_32`·`userenv`·`ntdll`** — `LUIL_SKIA_RUST_PNG_SYSTEM_LIBRARIES`가 rust
    갈래에서만 링크한다. rustc는 std가 쓰는 시스템 라이브러리를 `#[link]` 지시로
@@ -661,14 +663,30 @@ svg·sksg·skottie가 `:pathops`를 통해 skia의 core 오브젝트 약 300개�
 
 ### 6.3 AVIF — 기본 디코더 목록에 없다
 
-백엔드는 **libavif + libgav1(AV1 디코더) + libyuv**다. 이 commit의 Skia에서 독립
-빌드로 설 수 있는 것이 이것뿐이다 — dav1d는 트리에 없고, CrabbyAvif(Rust)는 Skia가
-Android 프레임워크 빌드에서만 연다 (`BUILD.gn`의 주석). 시스템 의존성은 없다.
+백엔드는 **libavif + libgav1(AV1 디코더) + libyuv**다. 시스템 의존성은 없다.
 
-`skia_use_libavif = true`로 켜면 `SK_CODEC_DECODES_AVIF`가 skia의 public define이 되고,
-`SkCodec.cpp`가 기본 디코더 목록에 AVIF를 넣는다. 그러면 AVIF를 쓰지 않는 소비자도
-세 라이브러리를 링크해야 한다. 그래서 그 인자는 끄고, `separable-avif` 패치의
-`skia_prep_avif_archive`로 같은 소스(`SkAvifCodec.cpp`)를 `avif_decoder`에 따로 세운다.
+**이 코덱은 이제 상류에 없다.** Skia는 159에서 `SkAvifCodec`과 세 라이브러리의 빌드 파일·
+`DEPS` 항목을 지웠다 (`c6401a0841`, 2026-10-29 — Chromium은 CrabbyAvif를 직접 쓰고 Android는
+`SkCrabbyAvifCodec`을 쓴다). 남은 CrabbyAvif(Rust)는 Android 프레임워크 빌드에서만 서고
+(`BUILD.gn`의 주석) dav1d는 트리에 없어, 독립 빌드에서 AVIF를 읽을 길이 없다. 그래서
+`separable-avif` 패치가 지워지기 직전의 소스를 되살린다. 소비자가 보는 것 — `SkAvifDecoder.h`,
+아카이브 이름 넷 — 은 157과 같다.
+
+되살린 것에서 고친 줄은 하나다. 160의 `SkCodec`은 디코드마다 frame holder에 frame을 묻는데
+(`34b5208ade`), 정지 이미지에서 이 코덱의 frame 목록은 비어 있다. Debug는 `SkASSERT`에서 멈추고
+Release는 빈 vector를 짚었다 (Release는 우연히 통과했다 — Debug probe가 잡았다).
+`FrameHolder::frame()`이 없는 번호에 `nullptr`을 돌려주게 했다. 같은 commit이 `SkWebpCodec`과
+`SkCrabbyAvifCodec`에 한 것과 같다.
+
+그 대가로 **우리가 돌볼 것이 둘 생겼다.**
+
+- 세 라이브러리의 보안 수정을 상류의 `DEPS`가 더는 알려 주지 않는다. libavif·libgav1·libyuv의
+  릴리스를 직접 본다.
+- Skia를 올릴 때마다 `SkAvifCodec.cpp`가 `SkCodec`의 내부와 맞는지 본다. 컴파일만으로는
+  모자라다 — 위의 것은 컴파일도 Release 실행도 지나갔다. **Debug probe까지 돌린다.**
+
+기본 디코더 목록에는 넣지 않는다. 넣으면 AVIF를 쓰지 않는 소비자도 세 라이브러리를 링크해야
+한다. `skia_prep_avif_archive`가 `SkAvifCodec.cpp`를 `avif_decoder`에 따로 세운다.
 **쓰는 소비자가 고른다.** 둘 중 하나다.
 
 ```cpp
@@ -822,7 +840,7 @@ Windows는 MSVC `/O2 /MT`, Android는 NDK clang `-O2`, 둘 다 strip하지 않�
 | + skottie + text | +1,772,032 | +3,225,352 | +4,591,104 | +17,302,136 |
 
 152와 157의 base 차이는 Skia 코드가 바뀐 몫이다 — 같은 157 안에서는 기능 아카이브를
-더해도(libgrapheme까지) base가 한 바이트도 바뀌지 않았다. 152의 기능 패키지(r3/r2)도
+더해도(libgrapheme까지) base가 한 바이트도 바뀌지 않았다. 160의 크기는 7.4와 9.6·10.4에 있다. 152의 기능 패키지(r3/r2)도
 그 전 판번(r2/r1)과 base가 바이트까지 같았다. Android의 svg·text·skottie 갈래에는 expat
 표지가 보이는데, Android에서 글꼴 관리자(`SkFontMgr_android`)가 `fonts.xml`을 expat으로
 읽기 때문이다 — core의 몫이다.
@@ -907,7 +925,8 @@ android-arm64`)에서는 세우기만 하고 adb로 기기에서 돌린다 — �
 - `third_party/rust-licenses/<대상>` — crate 목록이 바뀌면 대상마다 다시 뜬다 (8.4)
 - `third_party/features.json` — 기능별 아카이브의 이름이 그대로인지. `probe_features.ps1`을
   두 대상·두 구성에서 돌려 확인한다 (6.9)
-- 모듈 패치 다섯이 여전히 필요한지 — upstream이 AVIF를 기본 목록에서 빼거나, 옛 SkShaper
+- `libavif`·`libgav1`·`libyuv`의 핀 — `DEPS`에 없으므로 그쪽 릴리스를 직접 본다 (6.3)
+- 모듈 패치 다섯이 여전히 필요한지 — CrabbyAvif가 독립 빌드에서 서게 되거나, 옛 SkShaper
   함수를 옮기거나, runtime ICU 로더가 `libicu.so`·`icu.dll`을 알게 되거나, skshaper가
   libgrapheme을 직접 부르지 않게 되면 그 패치는 빠진다
 - 루트 `.gn`의 `default_args`가 새로 켠 것 — 공개 정의를 붙이는 인자가 끼면 소비자 헤더가
@@ -980,6 +999,40 @@ device lost·`vkWaitForFences`, 서브셋 clamp, `GrResourceCache`). Graphite �
 **이 갱신은 macOS·iOS 세 대상에서만 세워 확인했다.** `win-x64`·`android-arm64`는 각자의
 호스트에서 다시 세워야 하고, 그때까지 그 둘의 발행 자산은 `b94213a11b3a-r1`이다. 픽셀을 바이트까지
 맞대는 `bench_skia.ps1`은 MSVC 소비자를 쓰므로 Windows에서 다시 세울 때 함께 돌린다.
+
+### 7.4 실측 — m157 머리 → m160 (2026-12-22)
+
+`174579d74e`(chrome/m157)에서 `55ad93ee3c`(chrome/m160 머리, 2026-12-18)로 옮겼다. m157
+브랜치는 2026-12-15에 지원이 끝났다. 160을 고른 것은 Extended Stable이라 체리픽이 가장 오래
+들어오는 브랜치이기 때문이다. m157 브랜치에 없던 815 commit이 들어온다 — Ganesh의 메모리
+안전 수정(`PathInnerTriangulateOp` use-after-free, SW clip mask OOB read,
+`GrBufferAllocPool` overflow)과 SkParagraph 수정이 여럿이다. 이번에는 **AVIF가 시끄러웠다.**
+
+| 볼 자리 | 실제 |
+| --- | --- |
+| external commit | `freetype`(→ `d68990db`)과 `spirv-headers`(→ `f6f78c71`) 둘이 바뀌었다. `libavif`·`libgav1`·`libyuv`는 `DEPS`에서 사라져 옛 핀을 그대로 둔다 (2장) |
+| GN args·`.gn` | 루트 `.gn`은 그대로다. `skia_use_libavif`가 없어져 args에서 뺐고, 대신 `skia_use_crabbyavif`가 켜지지 않았는지 `verify_skia_root.ps1`이 본다 |
+| 산출물 | 링크하는 목록이 그대로다 |
+| 공개 API | `SkSpan` 오버로드와 `kBGR_888x_SkColorType` 등이 더해졌다. luil이 고치지 않고 컴파일된다 (아래) |
+| 동작 | **Ganesh의 flush가 실패하면 `GrDirectContext`가 abandon된다.** 소비자는 flush 뒤에 결과나 `abandoned()`를 보고 컨텍스트를 다시 만들어야 한다 |
+| 패치 | 열셋 그대로다. 열은 내용을 고치지 않고 붙는다. `separable-avif`는 지워진 코덱까지 되살리도록 새로 떴고 (6.3), lock을 담는 `android-triples`·`ios`는 crate를 다시 풀어 떴다 (8.4, 10.3) |
+| 도구사슬 | Bazel이 받는 mac clang이 22에서 24로 올랐다 (9.4). Android의 rust 쪽은 여전히 NDK r27d다 |
+| rust 아카이브 | 걷는 수가 같다 (Release: mac·iOS 586개, Android 650개. 강한 중복은 mac·iOS 1, Android 0) |
+| 크기 | 기존 목록만 링크한 base Release가 mac +25,064 B, iOS 기기 +8,304 B, 시뮬레이터 +24,872 B, Android +99,472 B |
+| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`, iOS 기기는 `built`. Android는 에뮬레이터에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다 |
+| luil | mac 패키지로 두 구성이 경고 없이 빌드됐다. CTest 2,290개에서 Release 8개·Debug 10개가 실패했는데, 두 구성을 한꺼번에 돌린 실행이었고 겹치지 않게 다시 돌리면 모두 통과했다 |
+
+rust 고지 사본에서 crate 말고 Rust 표준 라이브러리의 고지도 바뀌었다 (Android·iOS). 전에는
+`rust_host_tools` 저장소의 것이었고, 지금은 빌드가 쓰는 rustc 1.89.0의 도구사슬 저장소에서 뜬
+것이라 mac과 같은 파일이다.
+
+판번은 이름의 commit이 바뀌므로 다시 r1이다 (`skia-prep-55ad93ee3cf7-r1-*`).
+
+**`win-x64`는 아직 세우지 않았다.** Windows 호스트에서 다시 세워야 하고, 그때까지 그 발행 자산은
+157 분기점의 `b94213a11b3a-r1`이다. Mac에서 본 것은 Windows 패치 묶음이 160에 붙는다는 것까지다.
+Windows에서 할 일은 두 구성의 빌드·검증·probe, `third_party/rust-licenses/win-x64` 다시 뜨기,
+그리고 `bench_skia.ps1`의 픽셀 비교다 (MSVC 소비자를 써서 Mac에서는 돌지 않는다. **이번 갱신의
+픽셀은 옛 판과 맞대지 않았다**).
 
 ## 8. Android 대상 (2026-10-02)
 
@@ -1075,6 +1128,8 @@ submodule로 다시 받은 저장소 — 에서 이 다섯 줄이 패치를 걸�
 | `...-r1-android-arm64-debug.zip` | 48.1 MB | 225 MB |
 | `...-r2-android-arm64-release.zip` (기능별 아카이브를 더한 판번) | 21.3 MB | 71 MB |
 | `...-r2-android-arm64-debug.zip` | 66.9 MB | 327 MB |
+| `skia-prep-55ad93ee3cf7-r1-android-arm64-release.zip` (Skia 160, Mac에서) | 18.6 MB | 60.0 MB |
+| `skia-prep-55ad93ee3cf7-r1-android-arm64-debug.zip` | 57.9 MB | 280.6 MB |
 | `skia-prep-b94213a11b3a-r1-android-arm64-release.zip` (Skia 157) | 18.5 MB | 59.8 MB |
 | `skia-prep-b94213a11b3a-r1-android-arm64-debug.zip` | 57.2 MB | 276.7 MB |
 
@@ -1109,10 +1164,10 @@ rust 아카이브(`librust_png_ffi_rs.a`)가 크기의 대부분이다. 빌드 �
 Mac에서 세우면 9장의 `rust-mac-toolchain`이 하나 더 든다 (8.8).
 
 ```bash
-git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-ndk.patch
-git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-triples.patch
-git -C third_party/skia apply ../patches/skia-157-bazel-rust-android-platform.patch
-git -C third_party/skia apply ../patches/skia-157-bazel-rust-mac-toolchain.patch   # Mac에서만
+git -C third_party/skia apply ../patches/skia-160-bazel-rust-android-ndk.patch
+git -C third_party/skia apply ../patches/skia-160-bazel-rust-android-triples.patch
+git -C third_party/skia apply ../patches/skia-160-bazel-rust-android-platform.patch
+git -C third_party/skia apply ../patches/skia-160-bazel-rust-mac-toolchain.patch   # Mac에서만
 ```
 
 - `android-ndk` (157) — Skia의 Bazel은 rust 쪽 C++를 자기가 받는 NDK **r21e**로
@@ -1135,7 +1190,8 @@ git -C third_party/skia apply ../patches/skia-157-bazel-rust-mac-toolchain.patch
 
 **crate 판번이 Windows와 다르다.** crate 확장의 입력이 바뀌면 lock에 적힌 결과가
 무효가 되고, Bazel이 고정되지 않은 전이 crate를 그날의 crates.io로 다시 푼다
-(2026-10-02: crate 저장소 158 → 161, `cc` 1.4.4 → 1.5.1 등). 그래서
+(2026-10-02: crate 저장소 158 → 161, `cc` 1.4.4 → 1.5.1 등. 160에서는 2026-12-22에 다시 풀어
+`cc` 1.15.0, `crc32fast` 1.5.6 등이 iOS와 같은 판번으로 섰다). 그래서
 `android-triples` 패치가 **`MODULE.bazel.lock`째** 담는다 — 다시 세워도 같은
 crate가 선다. lock에서 달라진 것은 crate 확장의 항목 하나뿐이다. crate 고지 사본도
 대상마다 따로다 (`third_party/rust-licenses/<대상>`).
@@ -1324,6 +1380,11 @@ Linux와 다른 것은 셋이다.
 `/product/etc/fonts_customization.xml`이 없다는 디버그 로그가 남았다. Skia의 경고는
 없었다). 실기기에서는 이 Mac에서 세운 패키지를 아직 돌리지 않았다.
 
+**Skia 160(`55ad93ee3c`)도 여기서 세웠다** (2026-12-22, macOS 27.3). 걷는 수(650개, 강한 중복 0)와
+검증이 같고, base는 Release 9,229,904 B, Debug 29,504,784 B다. 같은 AVD에서 기능 probe
+열한 갈래(157의 아카이브 목록으로 링크한 base 포함)와 `android_probe`가 Release·Debug 모두
+통과했다. 실기기에서는 이번에도 돌리지 않았다.
+
 **WSL 갈래는 이번에 다시 세우지 않았다.** `android-ndk` 패치가 경로를 `prebuilt/host`로
 바꿨으므로 그쪽도 한 번 세워 보아야 확인이 된다.
 
@@ -1332,8 +1393,8 @@ Linux와 다른 것은 셋이다.
 
 `-Target mac-arm64`가 Apple Silicon Mac용 패키지를 세운다. 발행하는 갈래는 다른 대상과
 같은 rust png다. 이 장의 실측은 macOS 27.2(arm64), Xcode 27.2(Apple clang 21), Skia
-157(`b94213a11b`)에서 했고, m157 머리(`174579d74e`)로 옮기며 다시 세웠다 (7.3). 결과물이 그
-Mac에서 기능 probe 열한 갈래를 Release·Debug 모두 통과했다 (9.6).
+157(`b94213a11b`)에서 했고, m157 머리(`174579d74e`)와 m160(`55ad93ee3c`, Xcode 27.3)으로 옮기며
+다시 세웠다 (7.3, 7.4). 아래 자산과 크기는 160의 것이다. 결과물이 그 Mac에서 기능 probe 열한 갈래를 Release·Debug 모두 통과했다 (9.6).
 
 Intel Mac(`mac-x64`)은 세우지 않는다. macOS 27이 Apple Silicon만 지원하고, Skia의 GN과
 Bazel이 x64 갈래를 갖고 있어 뒷날 더하는 길은 열려 있다.
@@ -1394,10 +1455,10 @@ pwsh scripts/probe_features.ps1 -Target mac-arm64 -PackageRoot build/skia-packag
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
-| `skia-prep-174579d74ec7-r1-mac-arm64-release.zip` | 11.5 MB | 32.5 MB |
-| `skia-prep-174579d74ec7-r1-mac-arm64-debug.zip` | 177.3 MB | 694.1 MB |
+| `skia-prep-55ad93ee3cf7-r1-mac-arm64-release.zip` | 11.6 MB | 32.7 MB |
+| `skia-prep-55ad93ee3cf7-r1-mac-arm64-debug.zip` | 181.6 MB | 717.9 MB |
 
-Debug가 큰 것은 Mach-O의 DWARF가 압축되지 않기 때문이다 (`libskia.a` 380 MB,
+Debug가 큰 것은 Mach-O의 DWARF가 압축되지 않기 때문이다 (`libskia.a` 401 MB,
 `libharfbuzz.a` 148 MB). Apple의 ld는 압축된 디버그 섹션을 받지 않아 `-gz`를 쓸 수 없다.
 
 `verify_skia_root.ps1`이 mac에서 따로 보는 것은 **아카이브의 CPU와 배포 하한**이다. ar
@@ -1445,23 +1506,24 @@ GN이 만든 `obj/core.ninja`에서 읽어 `toolchain.json`에 적는다.
   것"으로 보고 다시 걸다 멈춘다. 그 트리는 한 번 되돌린다:
   `git -C third_party/skia checkout -- .` 와 `modules/skshaper/src/SkShaper_legacy.cpp` 삭제.
 - `bazel-rust-mac-toolchain`(rust) — `toolchain/mac_toolchain_config.bzl`의 두 줄.
-  - **링크를 Xcode의 `ld`로 한다.** Skia의 Bazel mac 도구사슬은 스스로 받은 clang 22와
-    `ld64.lld`로 링크하는데, lld 22가 macOS 27 SDK의 TAPI 파일을 읽지 못한다
+  - **링크를 Xcode의 `ld`로 한다.** Skia 157의 Bazel mac 도구사슬은 스스로 받은 clang 22와
+    `ld64.lld`로 링크했는데, lld 22가 macOS 27 SDK의 TAPI 파일을 읽지 못한다
     (`libSystem.tbd: unknown architecture arm64e.x1-macos`). 그래서 첫 exec 도구
     (rules_rust의 `process_wrapper`)의 링크에서 멈췄다. 여기서 링크하는 것은 exec 도구
     (process_wrapper·build script·proc macro)뿐이고, 발행하는 아카이브는 정적 라이브러리라
-    링크하지 않으므로 내용이 링커에 달려 있지 않다.
+    링크하지 않으므로 내용이 링커에 달려 있지 않다. 160이 받는 lld 24는 작은 C 프로그램을 같은
+    SDK에 링크했으므로 이 줄은 뺄 수 있을지 모른다. 아직 빼고 세워 보지는 않았다.
   - **C++ 하한을 macOS 11로** 둔다 (위).
 
 플랫폼은 Skia의 `BUILD.gn`이 mac에서는 원래 Bazel에 넘기고(`mac_arm64_hermetic`),
 산출물 이름도 Linux와 같은 `lib*.a`라 Android·Windows의 나머지 패치는 들지 않는다.
 
 **rust 쪽 C++ 브리지는 다른 clang으로 컴파일된다.** GN은 Xcode의 Apple clang 21,
-Bazel은 스스로 받은 clang 22다. 헤더와 libc++는 같은 SDK의 것이라 ABI는 같다.
+Bazel은 스스로 받은 clang 24다 (157까지는 22). 헤더와 libc++는 같은 SDK의 것이라 ABI는 같다.
 `toolchain.json`의 `rust_bridge_compiler_version`이 뒤엣것을 적는다.
 
 **crate 판번이 Windows와 다르다.** mac은 `MODULE.bazel`을 고치지 않아 Skia가 고정한
-lock 그대로 선다 (`cc` 1.4.4 등). 고지 사본은 `third_party/rust-licenses/mac-arm64`이고,
+lock 그대로 선다 (160에서 `cc` 1.11.2 등). 고지 사본은 `third_party/rust-licenses/mac-arm64`이고,
 Rust 표준 라이브러리의 고지는 `rust_host_tools`가 아니라 대상 도구사슬 저장소
 (`rust_macos_aarch64__aarch64-apple-darwin__stable_tools`)에 있다 — arm64 Mac은 호스트와
 대상이 같아 rules_rust가 `rust_host_tools`를 따로 두지 않는다. `refresh_rust_licenses.ps1`과
@@ -1522,19 +1584,19 @@ Xcode의 `ar d`·`ranlib`가 한다.
 한다 — 옛한글 조합은 기본 한글 글꼴(Apple SD Gothic Neo)에 없어 세 클러스터로 남고,
 ZWJ 가족 이모지는 Apple Color Emoji가 합자를 가져 하나로 나온다.
 
-Release 실행 파일 크기 (`-dead_strip`, 바이트, `174579d74e`):
+Release 실행 파일 크기 (`-dead_strip`, 바이트, `55ad93ee3c`):
 
 | 갈래 | 크기 | base 대비 | 링크된 표지 |
 | --- | --- | --- | --- |
-| base | 3,590,768 | | |
-| png_encode | 3,757,304 | +166,536 | png encode |
-| jpeg_encode | 3,905,496 | +314,728 | jpeg encode |
-| svg | 4,268,800 | +678,032 | expat, svg |
-| text | 4,996,112 | +1,405,344 | harfbuzz |
-| avif | 5,509,696 | +1,918,928 | avif |
-| skottie | 4,422,008 | +831,240 | skottie |
-| text_fallback | 5,292,328 | +1,701,560 | harfbuzz |
-| metal | 5,672,800 | +2,082,032 | |
+| base | 3,615,840 | | |
+| png_encode | 3,766,056 | +150,216 | png encode |
+| jpeg_encode | 3,914,088 | +298,248 | jpeg encode |
+| svg | 4,278,224 | +662,384 | expat, svg |
+| text | 5,026,432 | +1,410,592 | harfbuzz |
+| avif | 5,534,768 | +1,918,928 | avif |
+| skottie | 4,447,544 | +831,704 | skottie |
+| text_fallback | 5,322,888 | +1,707,048 | harfbuzz |
+| metal | 5,719,136 | +2,103,296 | |
 
 base에 어떤 표지도 링크되지 않는다 — 기능을 쓰지 않는 소비자에게 기능 아카이브가
 들어오지 않는다는 6장의 원칙이 mac에서도 선다.
@@ -1563,8 +1625,8 @@ iPhone·iPad용 패키지다. 대상이 둘이다.
 배치는 다른 대상과 같다 — xcframework가 아니라 Skia 트리 모양의 zip 하나씩이다. 두
 패키지를 xcframework로 묶을지는 소비자의 몫이다. x86_64 시뮬레이터와 arm64e는 내지 않는다.
 발행 갈래는 다른 대상과 같은 rust png다. 이 장의 실측은 macOS 27.2(arm64), Xcode 27.2,
-iOS SDK 27.2에서 했다. Skia는 157 분기점(`b94213a11b`)에서 처음 세웠고 m157 머리(`174579d74e`)로
-옮기며 다시 세웠다 (7.3).
+iOS SDK 27.2에서 했다. Skia는 157 분기점(`b94213a11b`)에서 처음 세웠고 m157 머리(`174579d74e`)와
+m160(`55ad93ee3c`)으로 옮기며 다시 세웠다 (7.3, 7.4). 아래 크기는 160의 것이다.
 
 ### 10.1 준비
 
@@ -1592,10 +1654,10 @@ pwsh scripts/pack_skia.ps1 -Target ios-arm64 -Configuration Debug -Destination b
 
 | 자산 | 압축 | 푼 뒤 |
 | --- | --- | --- |
-| `skia-prep-174579d74ec7-r1-ios-arm64-release.zip` | 11.4 MB | 32.3 MB |
-| `skia-prep-174579d74ec7-r1-ios-arm64-debug.zip` | 177.1 MB | 693.9 MB |
-| `skia-prep-174579d74ec7-r1-ios-arm64-simulator-release.zip` | 11.5 MB | 32.6 MB |
-| `skia-prep-174579d74ec7-r1-ios-arm64-simulator-debug.zip` | 177.3 MB | 694.4 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-release.zip` | 11.4 MB | 32.4 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-debug.zip` | 181.5 MB | 717.6 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-simulator-release.zip` | 11.5 MB | 32.6 MB |
+| `skia-prep-55ad93ee3cf7-r1-ios-arm64-simulator-debug.zip` | 181.6 MB | 718.2 MB |
 
 크기와 아카이브 목록은 mac과 같다. 라이브러리 이름도 같다 — `features.json`의 `ios-arm64`·
 `ios-arm64-simulator` 목록은 `mac-arm64`의 것을 그대로 옮겼다. Bazel 캐시는 mac·iOS 둘을
@@ -1637,7 +1699,7 @@ mac의 것과 GPU(Metal)·글꼴(CoreText)·ICU(libicucore)·코덱·기능이 �
 - `bazel-rust-ios`(rust) — rust png의 iOS 빌드. Skia 157의 iOS Bazel 도구사슬은 쓸 수 없었다.
   `.bazelrc`가 등록하는 `clang_ios_arm64_toolchain`의 `@clang_ios` 저장소를 `MODULE.bazel`이
   정의하지 않고("No repository visible as '@clang_ios'"), 받을 clang 15.0.1은 지금의 libc++
-  헤더에 너무 낡았으며, 플래그는 언제나 시뮬레이터를 겨눈다. 그래서 **mac 도구사슬(clang 22)에
+  헤더에 너무 낡았으며, 플래그는 언제나 시뮬레이터를 겨눈다. 그래서 **mac 도구사슬(160에서 clang 24)에
   iOS SDK를 물린다.**
   - `download_mac_toolchain.bzl`이 iPhoneOS·iPhoneSimulator SDK도 symlink하고, SDK마다
     컴파일 파일 묶음과 layering check용 module map을 낸다 (module map이 없으면
@@ -1654,7 +1716,8 @@ mac의 것과 GPU(Metal)·글꼴(CoreText)·ICU(libicucore)·코덱·기능이 �
 
   **lock째 담는다** (8.4의 Android와 같은 이유). crate 확장의 입력이 바뀌면 Bazel이 고정되지
   않은 전이 crate를 그날의 crates.io로 다시 푼다 — 2026-11-25에 `cc` 1.4.4 → 1.11.3,
-  `crc32fast` 1.5.1 → 1.5.6 등 26개가 옮겨 갔다. 그래서 **crate 판번이 mac과 다르고**, 고지
+  `crc32fast` 1.5.1 → 1.5.6 등 26개가 옮겨 갔다. 160에서도 2026-12-22에 다시 풀었다 (`cc` 1.11.2 →
+  1.15.0 등 17개). 그래서 **crate 판번이 mac과 다르고**, 고지
   사본도 따로다 (`third_party/rust-licenses/ios-arm64`). 기기와 시뮬레이터는 같은 lock으로
   같은 crate가 서서 사본 하나를 함께 쓴다.
 
@@ -1676,21 +1739,22 @@ Bazel 쪽 iOS 도구사슬이 하는 일은 컴파일과 아카이브뿐이다. 
 `xcrun simctl spawn`으로 돌린다** (`-Simulator`로 이름이나 UDID를 고른다. 부팅은 사람이 한다:
 `xcrun simctl boot "iPhone 18 Pro"`). 열한 갈래가 iPhone 18 Pro와 iPad mini(A20 Pro)
 시뮬레이터에서 Release, iPhone에서 Debug로 모두 통과했다. `metal`은 시뮬레이터의 GPU로
-Ganesh를 돌렸고, `text`는 시뮬레이터의 `libicucore`를 열었다.
+Ganesh를 돌렸고, `text`는 시뮬레이터의 `libicucore`를 열었다. 160은 iPhone 18 Pro(iOS 27.2)에서
+Release·Debug 모두 통과했다.
 
 `-Target ios-arm64`(기기)는 **링크까지만** 본다 (Android와 같다) — 기기에서 명령줄 실행 파일을
 돌리려면 서명된 앱 꾸러미가 든다. 열한 갈래가 Release·Debug 모두 경고 없이 링크됐다. 기기
 위의 실행은 아직 확인하지 않았다.
 
-Release 실행 파일 크기 (바이트, `-dead_strip`, `174579d74e`):
+Release 실행 파일 크기 (바이트, `-dead_strip`, `55ad93ee3c`):
 
 | 갈래 | 기기 | 시뮬레이터 |
 | --- | --- | --- |
-| base | 3,577,808 | 3,588,736 |
-| svg | 4,233,776 | 4,266,336 |
-| text | 4,920,808 | 4,977,360 |
-| avif | 5,366,672 | 5,506,880 |
-| skottie | 4,418,360 | 4,435,864 |
-| metal | 5,642,184 | 5,669,200 |
+| base | 3,586,112 | 3,613,616 |
+| svg | 4,259,344 | 4,275,584 |
+| text | 4,967,112 | 5,024,064 |
+| avif | 5,391,360 | 5,515,280 |
+| skottie | 4,443,520 | 4,461,224 |
+| metal | 5,687,928 | 5,715,328 |
 
 base에 기능 표지가 하나도 링크되지 않는 것은 다른 대상과 같다.
