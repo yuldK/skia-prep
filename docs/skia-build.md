@@ -1022,7 +1022,7 @@ device lost·`vkWaitForFences`, 서브셋 clamp, `GrResourceCache`). Graphite �
 | rust 아카이브 | 걷는 수가 같다 (Release: mac·iOS 586개, Android 650개, Windows 490개. 강한 중복은 mac·iOS 1, Android 0이고, Windows에 남는 158은 `link.exe`가 접는 COMDAT이다, 8.5) |
 | 크기 | 기존 목록만 링크한 base Release가 mac +25,064 B, iOS 기기 +8,304 B, 시뮬레이터 +24,872 B, Android +99,472 B, **Windows +268,800 B** (아래) |
 | 픽셀 | Windows에서 157 r1과 맞대어 디코드·축소·색 변환 일곱 장이 Release·Debug 모두 바이트까지 같다. 시간도 ±8 % 안이다 |
-| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`, iOS 기기는 `built`. Android는 에뮬레이터와 실기기(Galaxy S22 Ultra)에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다. Windows는 Release·Debug·심볼 패키지에서 열한 갈래(Direct3D 12 포함)가 모두 `passed` |
+| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`. iOS 기기용은 iPad Pro(A12X)에서 열한 갈래가 Release·Debug 모두 통과했다 (10.4). Android는 에뮬레이터와 실기기(Galaxy S22 Ultra)에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다. Windows는 Release·Debug·심볼 패키지에서 열한 갈래(Direct3D 12 포함)가 모두 `passed` |
 | luil | mac 패키지로 두 구성이 경고 없이 빌드됐다. CTest 2,290개에서 Release 8개·Debug 10개가 실패했는데, 두 구성을 한꺼번에 돌린 실행이었고 겹치지 않게 다시 돌리면 모두 통과했다 |
 
 rust 고지 사본에서 crate 말고 Rust 표준 라이브러리의 고지도 바뀌었다 (Android·iOS). 전에는
@@ -1405,11 +1405,11 @@ Linux와 다른 것은 셋이다.
 
 **Skia 160(`55ad93ee3c`)도 여기서 세웠다** (2026-12-22, macOS 27.3). 걷는 수(650개, 강한 중복 0)와
 검증이 같고, base는 Release 9,229,904 B, Debug 29,504,784 B다. 같은 AVD에서 기능 probe
-열한 갈래(157의 아카이브 목록으로 링크한 base 포함)와 `android_probe`가 Release·Debug 모두
+열 갈래(와 비교하려고 157 패키지로 링크한 base)와 `android_probe`가 Release·Debug 모두
 통과했다.
 
 **실기기에서도 통과했다** (2026-12-22, Galaxy S22 Ultra `SM-S908N`, Android 16·API 36). 같은
-실행 파일 24개가 Release·Debug 모두 지났다. `vulkan`은 Adreno 730에서 Ganesh로 그리고 되읽었고,
+실행 파일(구성마다 160의 열 갈래와 `android_probe`, 157 패키지의 base)이 Release·Debug 모두 지났다. `vulkan`은 Adreno 730에서 Ganesh로 그리고 되읽었고,
 `text`는 시스템 ICU를, `text_fallback`은 libgrapheme을 썼다. Mac에서 세운 패키지를 실기기에서
 돌린 것은 이것이 처음이다. `logcat`에는 157 때와 같은 글꼴 목록의 디버그 로그와, `svg`가 일부러
 거절시키는 리소스 둘의 `can't render image: load image failed`만 남았다.
@@ -1772,8 +1772,18 @@ Ganesh를 돌렸고, `text`는 시뮬레이터의 `libicucore`를 열었다. 160
 Release·Debug 모두 통과했다.
 
 `-Target ios-arm64`(기기)는 **링크까지만** 본다 (Android와 같다) — 기기에서 명령줄 실행 파일을
-돌리려면 서명된 앱 꾸러미가 든다. 열한 갈래가 Release·Debug 모두 경고 없이 링크됐다. 기기
-위의 실행은 아직 확인하지 않았다.
+돌리려면 서명된 앱 꾸러미가 든다. 열한 갈래가 Release·Debug 모두 경고 없이 링크됐다.
+
+**160은 실기기에서도 돌렸다** (2026-12-22, iPad Pro 11형 `iPad8,1`, A12X, iPadOS 26.7.3). 링크된
+실행 파일을 그대로 서명된 앱 꾸러미에 넣어 `xcrun devicectl device process launch --console`로
+띄웠다 — `main`만 있는 실행 파일도 곧 끝나면 앱으로 돈다. 열한 갈래가 Release·Debug 모두 통과했다.
+`metal`은 A12X의 GPU에서 Ganesh로 그리고 되읽었고, `text`는 기기의 `libicucore`를 열었다. 옛한글은
+mac과 같이 글꼴이 없어 세 클러스터로 남는다. 할 때 걸린 것 셋:
+
+- Info.plist에 `CFBundleName`이나 `CFBundleDisplayName`이 없으면 설치가 거부된다.
+- 무료 개발자 계정은 기기 하나에 개발용 앱을 셋까지만 둔다. 넘으면 설치가 거부된다.
+- 처음에는 기기의 설정 > 일반 > VPN 및 기기 관리에서 개발자를 신뢰해야 실행된다. 갈래마다 지우지
+  않고 덮어 설치하면 한 번으로 끝난다.
 
 Release 실행 파일 크기 (바이트, `-dead_strip`, `55ad93ee3c`):
 
