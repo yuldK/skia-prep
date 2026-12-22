@@ -10,12 +10,12 @@ ios_use_simulator = false
 # 배포 하한(소비자의 IPHONEOS_DEPLOYMENT_TARGET 하한)이다. Xcode 27이 받는 가장 낮은
 # 값(SDK의 SupportedTargets.iphoneos.MinimumDeploymentTarget)이 15.0이다. GN은 이 값을
 # 주지 않으면 하한을 정하지 않아, clang이 **빌드한 기계의 SDK 판번**(지금은 27)을 쓴다.
-# rust 쪽 C++ 도구사슬의 --target(skia-157-bazel-rust-ios.patch)도 같은 15.0이다.
+# rust 쪽 C++ 도구사슬의 --target(skia-160-bazel-rust-ios.patch)도 같은 15.0이다.
 ios_min_target = "15.0"
 
 # 컴파일러는 macOS 대상과 같은 Xcode의 Apple clang이다. SDK는 gn/find_xcode_sysroot.py가
 # xcrun으로 찾는다. arm64만 세운다 — Skia는 iOS arm64에 arm64e까지 붙여 fat 오브젝트를
-# 내는데, skia-157-ios-arm64-only.patch가 그것을 뺀다.
+# 내는데, skia-160-ios-arm64-only.patch가 그것을 뺀다.
 
 # 다른 대상과 같은 계약이다. 소비자도 clang으로 컴파일하므로 어느 값이든
 # 성립하지만, 이 값은 sk_sp 같은 형의 호출 규약을 바꾸므로 소비자가 따로 맞출
@@ -54,7 +54,7 @@ skia_use_system_expat = false
 # ICU는 **실행 시점에 플랫폼의 것을 연다** (skia_use_runtime_icu). ICU를
 # 컴파일하지도, 수십 MB의 icudtl.dat를 싣지도 않는다 — ICU external은 헤더로만
 # 쓴다. 여는 것은 macOS와 같은 /usr/lib/libicucore.A.dylib다 — iOS에도 있고(dyld
-# shared cache), SDK가 libicucore.tbd로 공개한다. 로더는 skia-157-runtime-icu-system.patch가
+# shared cache), SDK가 libicucore.tbd로 공개한다. 로더는 skia-160-runtime-icu-system.patch가
 # 가르친다 (iOS는 SK_BUILD_FOR_MAC 대신 SK_BUILD_FOR_IOS를 정의해 그 패치가 둘을 다 본다).
 # system_* 은 기본값이 is_official_build라 Release에서 저절로 켜지므로 끈다.
 skia_use_harfbuzz = true
@@ -89,12 +89,10 @@ skia_use_dng_sdk = false
 skia_use_piex = false
 skia_use_lua = false
 skia_use_jpeg_gainmaps = false
-# AVIF 디코더다 (libavif + libgav1 + libyuv). skia_use_libavif는 SkCodec의 기본
-# 디코더 목록에 AVIF를 넣어 **모든 소비자가 세 라이브러리를 링크하게 만든다.**
-# 그래서 끄고, skia-157-separable-avif.patch의 인자로 avif_decoder를 skia 밖에
-# 따로 세운다. 쓰는 소비자가 SkCodecs::Register(SkAvifDecoder::LibAvif::Decoder())로
-# 등록한다.
-skia_use_libavif = false
+# AVIF 디코더다 (libavif + libgav1 + libyuv). Skia는 159에서 이 코덱을 지우고 CrabbyAvif만
+# 남겼는데, 그것은 Android 프레임워크 빌드에서만 선다. skia-160-separable-avif.patch가 코덱을
+# 되살려 avif_decoder를 skia 밖에 따로 세운다 — AVIF를 쓰지 않는 소비자는 세 라이브러리를
+# 링크하지 않는다. 쓰는 소비자가 SkCodecs::Register(SkAvifDecoder::LibAvif::Decoder())로 등록한다.
 skia_use_crabbyavif = false
 skia_prep_avif_archive = true
 

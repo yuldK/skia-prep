@@ -25,7 +25,7 @@ index abeb937..dd3096f 100644
 -        return unicode;
 -    }
 -#endif
-+    // skia-prep: libgrapheme is not tried here (skia-157-separable-libgrapheme.patch).
++    // skia-prep: libgrapheme is not tried here (skia-160-separable-libgrapheme.patch).
 +    // A consumer that links skunicode_libgrapheme gets it through
 +    // SkShapers::BestAvailableUnicode().
  #if defined(SK_UNICODE_ICU4X_IMPLEMENTATION)
@@ -44,7 +44,7 @@ index a18d081..cedb306 100644
 -        return unicode;
 -    }
 -#endif
-+    // skia-prep: libgrapheme is not tried here (skia-157-separable-libgrapheme.patch).
++    // skia-prep: libgrapheme is not tried here (skia-160-separable-libgrapheme.patch).
 +    // A consumer that links skunicode_libgrapheme gets it through
 +    // SkShapers::BestAvailableUnicode().
  #if defined(SK_UNICODE_ICU4X_IMPLEMENTATION)

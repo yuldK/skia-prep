@@ -1,0 +1,949 @@
+Keeps the libavif AVIF decoder and builds it (libavif + libgav1 + libyuv) as an
+archive of its own.
+
+Skia removed SkAvifCodec, its third_party build files and the DEPS entries of
+libavif, libgav1 and libyuv in m159 (c6401a0841, "Remove SkAvifCodec and libavif
+dependencies"). What is left, SkCrabbyAvifCodec, is only built inside the Android
+framework: standalone builds have no CrabbyAvif. So this patch brings back, from
+the parent of that commit:
+
+- src/codec/SkAvifCodec.{h,cpp},
+- the LibAvif part of include/codec/SkAvifDecoder.h (and the SkAvifDecoder::Decoder()
+  alias), so consumers of the earlier packages compile unchanged,
+- third_party/{libavif,libgav1,libyuv}/BUILD.gn.
+
+One line differs from what was removed. Since 34b5208ade ("Fix SkCodec frame
+zero-init and incomplete fills", m160) SkCodec asks the frame holder for the
+frame on every decode, also for a still image, whose frame list is empty here.
+FrameHolder::frame() now returns nullptr for an index it does not have, as that
+commit made SkWebpCodec and SkCrabbyAvifCodec do. Without it a Debug build stops
+on the SkASSERT, and a Release build indexes an empty vector.
+
+It does not bring back skia_use_libavif, nor the entry in SkCodec.cpp's default
+decoder list: that made every consumer of skia.lib / libskia.a link the three AVIF
+libraries. skia_prep_avif_archive = true builds `avif_decoder` beside :skia, and
+the consumer registers it:
+
+    SkCodecs::Register(SkAvifDecoder::LibAvif::Decoder());
+
+Upstream no longer pins the three externals. This repository's submodules are the
+only pins (they stay at the commits of Skia 157's DEPS), so their security fixes
+have to be followed here, and SkAvifCodec.cpp has to be checked against SkCodec's
+internals at every Skia update.
+
+diff --git a/BUILD.gn b/BUILD.gn
+index 48231a3cd0..f30ee11f14 100644
+--- a/BUILD.gn
++++ b/BUILD.gn
+@@ -1094,6 +1094,34 @@ optional("crabbyavif") {
+   sources = [ "src/codec/SkCrabbyAvifCodec.cpp" ]
+ }
+ 
++# skia-prep: AVIF decoding as an archive of its own.
++#
++# Skia removed SkAvifCodec (libavif) in m159 and kept only SkCrabbyAvifCodec,
++# which its standalone builds cannot use. This tree keeps the libavif codec and
++# builds it into a separate archive, outside :skia, so that :skia is as it is
++# upstream and a consumer that does not read AVIF links none of libavif, libgav1
++# and libyuv. A consumer that wants AVIF registers the decoder itself:
++#   SkCodecs::Register(SkAvifDecoder::LibAvif::Decoder());
++# or passes it in the decoder list of SkCodec::MakeFromStream.
++declare_args() {
++  skia_prep_avif_archive = false
++}
++
++if (skia_prep_avif_archive) {
++  assert(!skia_use_crabbyavif,
++         "skia_prep_avif_archive and skia_use_crabbyavif both decode AVIF; enable only one")
++
++  skia_static_library("avif_decoder") {
++    check_includes = false
++    configs = skia_library_configs
++    sources = [ "src/codec/SkAvifCodec.cpp" ]
++    deps = [
++      ":skia",
++      "//third_party/libavif",
++    ]
++  }
++}
++
+ optional("jpeg_mpf") {
+   enabled = skia_use_jpeg_gainmaps &&
+             (skia_use_libjpeg_turbo_encode || skia_use_libjpeg_turbo_decode)
+diff --git a/include/codec/SkAvifDecoder.h b/include/codec/SkAvifDecoder.h
+index 3fb8af542e..ba74c3d224 100644
+--- a/include/codec/SkAvifDecoder.h
++++ b/include/codec/SkAvifDecoder.h
+@@ -18,6 +18,38 @@ class SkStream;
+ 
+ namespace SkAvifDecoder {
+ 
++namespace LibAvif {
++
++/** Returns true if this data claims to be an AVIF image. */
++SK_API bool IsAvif(const void*, size_t);
++
++/**
++ *  Attempts to decode the given bytes as an AVIF.
++ *
++ *  If the bytes are not an AVIF, returns nullptr.
++ *
++ *  DecodeContext is ignored
++ */
++SK_API std::unique_ptr<SkCodec> Decode(std::unique_ptr<SkStream>,
++                                       SkCodec::Result*,
++                                       SkCodecs::DecodeContext = nullptr);
++SK_API std::unique_ptr<SkCodec> Decode(sk_sp<const SkData>,
++                                       SkCodec::Result*,
++                                       SkCodecs::DecodeContext = nullptr);
++
++inline constexpr SkCodecs::Decoder Decoder() {
++    return { "avif", IsAvif, Decode };
++}
++
++}  // namespace LibAvif
++
++// This function is in the root SkAvifDecoder namespace. It simply routes
++// everything through the LibAvif namespace and exists for backwards
++// compatibility.
++inline constexpr SkCodecs::Decoder Decoder() {
++    return { "avif", LibAvif::IsAvif, LibAvif::Decode };
++}
++
+ namespace CrabbyAvif {
+ 
+ /** Returns true if this data claims to be an AVIF image. */
+diff --git a/src/codec/SkAvifCodec.cpp b/src/codec/SkAvifCodec.cpp
+new file mode 100644
+index 0000000000..dddb73a523
+--- /dev/null
++++ b/src/codec/SkAvifCodec.cpp
+@@ -0,0 +1,310 @@
++/*
++ * Copyright 2022 Google LLC
++ *
++ * Use of this source code is governed by a BSD-style license that can be
++ * found in the LICENSE file.
++ */
++
++#include "src/codec/SkAvifCodec.h"
++
++#include "include/codec/SkAvifDecoder.h"
++#include "include/codec/SkCodec.h"
++#include "include/codec/SkCodecAnimation.h"
++#include "include/core/SkColorType.h"
++#include "include/core/SkImageInfo.h"
++#include "include/core/SkSize.h"
++#include "include/core/SkStream.h"
++#include "include/core/SkTypes.h"
++#include "modules/skcms/skcms.h"
++#include "src/codec/SkCodecPriv.h"
++#include "src/core/SkRectMemcpy.h"
++#include "src/core/SkStreamPriv.h"
++
++#include <cstdint>
++#include <cstring>
++#include <utility>
++
++#include "avif/avif.h"
++
++void AvifDecoderDeleter::operator()(avifDecoder* decoder) const {
++    if (decoder != nullptr) {
++        avifDecoderDestroy(decoder);
++    }
++}
++
++bool SkAvifCodec::IsAvif(const void* buffer, size_t bytesRead) {
++    avifROData avifData = {static_cast<const uint8_t*>(buffer), bytesRead};
++    bool isAvif = avifPeekCompatibleFileType(&avifData) == AVIF_TRUE;
++    if (isAvif) return true;
++    // Peeking sometimes fails if the ftyp box is too large. Check the signature
++    // just to be sure.
++    const char* bytes = static_cast<const char*>(buffer);
++    isAvif = bytesRead >= 12 && !memcmp(&bytes[4], "ftyp", 4) &&
++             (!memcmp(&bytes[8], "avif", 4) || !memcmp(&bytes[8], "avis", 4));
++    return isAvif;
++}
++
++std::unique_ptr<SkCodec> SkAvifCodec::MakeFromStream(std::unique_ptr<SkStream> stream,
++                                                     Result* result) {
++    SkASSERT(result);
++    if (!stream) {
++        *result = SkCodec::kInvalidInput;
++        return nullptr;
++    }
++    AvifDecoder avifDecoder(avifDecoderCreate());
++    if (avifDecoder == nullptr) {
++        *result = SkCodec::kInternalError;
++        return nullptr;
++    }
++    avifDecoder->ignoreXMP = AVIF_TRUE;
++    avifDecoder->ignoreExif = AVIF_TRUE;
++    avifDecoder->allowProgressive = AVIF_FALSE;
++    avifDecoder->allowIncremental = AVIF_FALSE;
++    avifDecoder->strictFlags = AVIF_STRICT_DISABLED;
++    // TODO(vigneshv): Enable threading based on number of CPU cores available.
++    avifDecoder->maxThreads = 1;
++
++    // libavif needs a contiguous data buffer.
++    sk_sp<SkData> data = nullptr;
++    if (stream->getMemoryBase()) {
++        // It is safe to make without copy because we'll hold onto the stream.
++        data = SkData::MakeWithoutCopy(stream->getMemoryBase(), stream->getLength());
++    } else {
++        data = SkStreamPriv::CopyStreamToData(stream.get());
++        // If we are forced to copy the stream to a data, we can go ahead and
++        // delete the stream.
++        stream.reset(nullptr);
++    }
++
++    avifResult res = avifDecoderSetIOMemory(avifDecoder.get(), data->bytes(), data->size());
++    if (res != AVIF_RESULT_OK) {
++        *result = SkCodec::kInternalError;
++        return nullptr;
++    }
++
++    res = avifDecoderParse(avifDecoder.get());
++    if (res != AVIF_RESULT_OK) {
++        *result = SkCodec::kInvalidInput;
++        return nullptr;
++    }
++
++    std::unique_ptr<SkCodecs::ColorProfile> profile;
++    // TODO(vigneshv): Get ICC Profile from the avif decoder.
++
++    const int bitsPerComponent = avifDecoder->image->depth > 8 ? 16 : 8;
++    SkEncodedInfo::Color color;
++    SkEncodedInfo::Alpha alpha;
++    if (avifDecoder->alphaPresent) {
++        color = SkEncodedInfo::kRGBA_Color;
++        alpha = SkEncodedInfo::kUnpremul_Alpha;
++    } else if (avifDecoder->image->yuvFormat == AVIF_PIXEL_FORMAT_YUV400) {
++        color = SkEncodedInfo::kGray_Color;
++        alpha = SkEncodedInfo::kOpaque_Alpha;
++    } else {
++        color = SkEncodedInfo::kRGB_Color;
++        alpha = SkEncodedInfo::kOpaque_Alpha;
++    }
++    SkEncodedInfo info = SkEncodedInfo::Make(avifDecoder->image->width,
++                                             avifDecoder->image->height,
++                                             color,
++                                             alpha,
++                                             bitsPerComponent,
++                                             std::move(profile),
++                                             avifDecoder->image->depth);
++    bool animation = avifDecoder->imageCount > 1;
++    *result = kSuccess;
++    return std::unique_ptr<SkCodec>(new SkAvifCodec(std::move(info),
++                                                    std::move(stream),
++                                                    std::move(data),
++                                                    std::move(avifDecoder),
++                                                    kDefault_SkEncodedOrigin,
++                                                    animation));
++}
++
++SkAvifCodec::SkAvifCodec(SkEncodedInfo&& info,
++                         std::unique_ptr<SkStream> stream,
++                         sk_sp<const SkData> data,
++                         AvifDecoder avifDecoder,
++                         SkEncodedOrigin origin,
++                         bool useAnimation)
++        : INHERITED(std::move(info), skcms_PixelFormat_RGBA_8888, std::move(stream), origin)
++        , fData(std::move(data))
++        , fAvifDecoder(std::move(avifDecoder))
++        , fUseAnimation(useAnimation) {}
++
++int SkAvifCodec::onGetFrameCount() {
++    if (!fUseAnimation) {
++        return 1;
++    }
++
++    if (fFrameHolder.size() == 0) {
++        if (fAvifDecoder->imageCount <= 1) {
++            fUseAnimation = false;
++            return 1;
++        }
++        fFrameHolder.reserve(fAvifDecoder->imageCount);
++        for (int i = 0; i < fAvifDecoder->imageCount; i++) {
++            Frame* frame = fFrameHolder.appendNewFrame(fAvifDecoder->alphaPresent == AVIF_TRUE);
++            frame->setXYWH(0, 0, fAvifDecoder->image->width, fAvifDecoder->image->height);
++            frame->setDisposalMethod(SkCodecAnimation::DisposalMethod::kKeep);
++            avifImageTiming timing;
++            avifDecoderNthImageTiming(fAvifDecoder.get(), i, &timing);
++            frame->setDuration(timing.duration * 1000);
++            frame->setRequiredFrame(SkCodec::kNoFrame);
++            frame->setHasAlpha(fAvifDecoder->alphaPresent == AVIF_TRUE);
++        }
++    }
++
++    return fFrameHolder.size();
++}
++
++const SkFrame* SkAvifCodec::FrameHolder::onGetFrame(int i) const {
++    return static_cast<const SkFrame*>(this->frame(i));
++}
++
++SkAvifCodec::Frame* SkAvifCodec::FrameHolder::appendNewFrame(bool hasAlpha) {
++    const int i = this->size();
++    fFrames.emplace_back(i,
++                         hasAlpha ? SkEncodedInfo::kUnpremul_Alpha : SkEncodedInfo::kOpaque_Alpha);
++    return &fFrames[i];
++}
++
++const SkAvifCodec::Frame* SkAvifCodec::FrameHolder::frame(int i) const {
++    return (i >= 0 && i < this->size()) ? &fFrames[i] : nullptr;
++}
++
++bool SkAvifCodec::onGetFrameInfo(int i, FrameInfo* frameInfo) const {
++    if (i >= fFrameHolder.size()) {
++        return false;
++    }
++
++    const Frame* frame = fFrameHolder.frame(i);
++    if (!frame) {
++        return false;
++    }
++
++    if (frameInfo) {
++        frame->fillIn(frameInfo, true);
++    }
++
++    return true;
++}
++
++int SkAvifCodec::onGetRepetitionCount() { return kRepetitionCountInfinite; }
++
++SkCodec::IsAnimated SkAvifCodec::onIsAnimated() {
++    if (!fUseAnimation || fAvifDecoder->imageCount <= 1) {
++        return IsAnimated::kNo;
++    }
++    return IsAnimated::kYes;
++}
++
++SkCodec::Result SkAvifCodec::onGetPixels(const SkImageInfo& dstInfo,
++                                         void* dst,
++                                         size_t dstRowBytes,
++                                         const Options& options,
++                                         int* rowsDecoded) {
++    if (options.fSubset) {
++        return kUnimplemented;
++    }
++
++    const SkColorType dstColorType = dstInfo.colorType();
++    if (dstColorType == kGray_8_SkColorType &&
++        this->getEncodedInfo().color() != SkEncodedInfo::kGray_Color) {
++        return kInvalidConversion;
++    }
++
++    if (dstColorType != kRGBA_8888_SkColorType
++        && dstColorType != kBGRA_8888_SkColorType
++        && dstColorType != kRGBA_F16_SkColorType
++        && dstColorType != kGray_8_SkColorType) {
++        // TODO(vigneshv): Check if more color types need to be supported.
++        // Currently android supports at least RGB565 which is not
++        // supported here.
++        return kUnimplemented;
++    }
++
++    avifResult result = avifDecoderNthImage(fAvifDecoder.get(), options.fFrameIndex);
++    if (result != AVIF_RESULT_OK) {
++        return kInvalidInput;
++    }
++
++    if (this->dimensions() != dstInfo.dimensions()) {
++        result = avifImageScale(
++                fAvifDecoder->image, dstInfo.width(), dstInfo.height(), &fAvifDecoder->diag);
++        if (result != AVIF_RESULT_OK) {
++            return kInvalidInput;
++        }
++    }
++
++    if (dstColorType == kGray_8_SkColorType) {
++        if (fAvifDecoder->image->depth != 8) {
++            return kInvalidConversion;
++        }
++        const uint8_t* srcRow = fAvifDecoder->image->yuvPlanes[AVIF_CHAN_Y];
++        size_t srcRowBytes = fAvifDecoder->image->yuvRowBytes[AVIF_CHAN_Y];
++
++        SkRectMemcpy(dst, dstRowBytes, srcRow, srcRowBytes, dstInfo.width(), dstInfo.height());
++        if (rowsDecoded) {
++            *rowsDecoded = dstInfo.height();
++        }
++        return kSuccess;
++    }
++
++    avifRGBImage rgbImage;
++    avifRGBImageSetDefaults(&rgbImage, fAvifDecoder->image);
++
++    if (dstColorType == kRGBA_8888_SkColorType) {
++        rgbImage.depth = 8;
++    } else if (dstColorType == kBGRA_8888_SkColorType){
++        rgbImage.depth = 8;
++        rgbImage.format = AVIF_RGB_FORMAT_BGRA;
++    } else if (dstColorType == kRGBA_F16_SkColorType) {
++        rgbImage.depth = 16;
++        rgbImage.isFloat = AVIF_TRUE;
++    }
++
++    rgbImage.pixels = static_cast<uint8_t*>(dst);
++    rgbImage.rowBytes = dstRowBytes;
++    rgbImage.chromaUpsampling = AVIF_CHROMA_UPSAMPLING_FASTEST;
++
++    result = avifImageYUVToRGB(fAvifDecoder->image, &rgbImage);
++    if (result != AVIF_RESULT_OK) {
++        return kInvalidInput;
++    }
++
++    *rowsDecoded = fAvifDecoder->image->height;
++    return kSuccess;
++}
++
++namespace SkAvifDecoder {
++namespace LibAvif {
++
++bool IsAvif(const void* data, size_t len) {
++    return SkAvifCodec::IsAvif(data, len);
++}
++
++std::unique_ptr<SkCodec> Decode(std::unique_ptr<SkStream> stream,
++                                SkCodec::Result* outResult,
++                                SkCodecs::DecodeContext) {
++    SkCodec::Result resultStorage;
++    if (!outResult) {
++        outResult = &resultStorage;
++    }
++    return SkAvifCodec::MakeFromStream(std::move(stream), outResult);
++}
++
++std::unique_ptr<SkCodec> Decode(sk_sp<const SkData> data,
++                                SkCodec::Result* outResult,
++                                SkCodecs::DecodeContext) {
++    if (!data) {
++        if (outResult) {
++            *outResult = SkCodec::kInvalidInput;
++        }
++        return nullptr;
++    }
++    return Decode(SkMemoryStream::Make(std::move(data)), outResult, nullptr);
++}
++
++}  // namespace LibAvif
++}  // namespace SkAvifDecoder
+diff --git a/src/codec/SkAvifCodec.h b/src/codec/SkAvifCodec.h
+new file mode 100644
+index 0000000000..932c9ebcea
+--- /dev/null
++++ b/src/codec/SkAvifCodec.h
+@@ -0,0 +1,111 @@
++/*
++ * Copyright 2022 Google LLC
++ *
++ * Use of this source code is governed by a BSD-style license that can be
++ * found in the LICENSE file.
++ */
++
++#ifndef SkAvifCodec_DEFINED
++#define SkAvifCodec_DEFINED
++
++#include "include/codec/SkEncodedImageFormat.h"
++#include "include/codec/SkEncodedOrigin.h"
++#include "include/core/SkData.h"
++#include "include/core/SkRefCnt.h"
++#include "include/private/SkEncodedInfo.h"
++#include "src/codec/SkFrameHolder.h"
++#include "src/codec/SkScalingCodec.h"
++
++#include <cstddef>
++#include <memory>
++#include <vector>
++
++class SkCodec;
++class SkStream;
++struct SkImageInfo;
++struct avifDecoder;
++struct AvifDecoderDeleter {
++    void operator()(avifDecoder* decoder) const;
++};
++using AvifDecoder = std::unique_ptr<avifDecoder, AvifDecoderDeleter>;
++
++class SkAvifCodec : public SkScalingCodec {
++public:
++    /*
++     * Returns true if an AVIF image is detected. Returns false otherwise.
++     */
++    static bool IsAvif(const void*, size_t);
++
++    /*
++     * Assumes IsAvif() was called and it returned true.
++     */
++    static std::unique_ptr<SkCodec> MakeFromStream(std::unique_ptr<SkStream>, Result*);
++
++protected:
++    Result onGetPixels(const SkImageInfo& dstInfo,
++                       void* dst,
++                       size_t dstRowBytes,
++                       const Options& options,
++                       int* rowsDecoded) override;
++
++    SkEncodedImageFormat onGetEncodedFormat() const override { return SkEncodedImageFormat::kAVIF; }
++
++    int onGetFrameCount() override;
++    bool onGetFrameInfo(int, FrameInfo*) const override;
++    int onGetRepetitionCount() override;
++    IsAnimated onIsAnimated() override;
++    const SkFrameHolder* getFrameHolder() const override { return &fFrameHolder; }
++
++private:
++    SkAvifCodec(SkEncodedInfo&&,
++                std::unique_ptr<SkStream>,
++                sk_sp<const SkData>,
++                AvifDecoder,
++                SkEncodedOrigin,
++                bool);
++
++    // fAvifDecoder has a pointer to this data. This should not be freed until
++    // the decode is completed. To ensure that, we declare this before
++    // fAvifDecoder.
++    sk_sp<const SkData> fData;
++
++    AvifDecoder fAvifDecoder;
++    bool fUseAnimation;
++
++    class Frame : public SkFrame {
++    public:
++        Frame(int i, SkEncodedInfo::Alpha alpha) : INHERITED(i), fReportedAlpha(alpha) {}
++
++    protected:
++        SkEncodedInfo::Alpha onReportedAlpha() const override { return fReportedAlpha; }
++
++    private:
++        const SkEncodedInfo::Alpha fReportedAlpha;
++
++        using INHERITED = SkFrame;
++    };
++
++    class FrameHolder : public SkFrameHolder {
++    public:
++        ~FrameHolder() override {}
++        void setScreenSize(int w, int h) {
++            fScreenWidth = w;
++            fScreenHeight = h;
++        }
++        Frame* appendNewFrame(bool hasAlpha);
++        const Frame* frame(int i) const;
++        int size() const { return static_cast<int>(fFrames.size()); }
++        void reserve(int size) { fFrames.reserve(size); }
++
++    protected:
++        const SkFrame* onGetFrame(int i) const override;
++
++    private:
++        std::vector<Frame> fFrames;
++    };
++
++    FrameHolder fFrameHolder;
++    using INHERITED = SkScalingCodec;
++};
++
++#endif  // SkAvifCodec_DEFINED
+diff --git a/third_party/libavif/BUILD.gn b/third_party/libavif/BUILD.gn
+new file mode 100644
+index 0000000000..4dd6872b7e
+--- /dev/null
++++ b/third_party/libavif/BUILD.gn
+@@ -0,0 +1,46 @@
++# Copyright 2022 The Chromium Authors. All rights reserved.
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("../third_party.gni")
++
++third_party("libavif") {
++  deps = [
++    "//third_party/libgav1",
++    "//third_party/libyuv",
++  ]
++
++  public_include_dirs = [
++    ".",
++    "../externals/libavif/include",
++  ]
++
++  include_dirs = [ "../externals/libavif" ]
++
++  defines = [
++    "AVIF_CODEC_LIBGAV1=1",
++    "AVIF_LIBYUV_ENABLED=1",
++  ]
++
++  sources = [
++    "../externals/libavif/src/alpha.c",
++    "../externals/libavif/src/avif.c",
++    "../externals/libavif/src/codec_libgav1.c",
++    "../externals/libavif/src/colr.c",
++    "../externals/libavif/src/diag.c",
++    "../externals/libavif/src/exif.c",
++    "../externals/libavif/src/gainmap.c",
++    "../externals/libavif/src/io.c",
++    "../externals/libavif/src/mem.c",
++    "../externals/libavif/src/obu.c",
++    "../externals/libavif/src/rawdata.c",
++    "../externals/libavif/src/read.c",
++    "../externals/libavif/src/reformat.c",
++    "../externals/libavif/src/reformat_libsharpyuv.c",
++    "../externals/libavif/src/reformat_libyuv.c",
++    "../externals/libavif/src/scale.c",
++    "../externals/libavif/src/stream.c",
++    "../externals/libavif/src/utils.c",
++    "../externals/libavif/src/write.c",
++  ]
++}
+diff --git a/third_party/libgav1/BUILD.gn b/third_party/libgav1/BUILD.gn
+new file mode 100644
+index 0000000000..f455e8bd23
+--- /dev/null
++++ b/third_party/libgav1/BUILD.gn
+@@ -0,0 +1,266 @@
++# Copyright 2022 The Chromium Authors. All rights reserved.
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("../third_party.gni")
++
++third_party("libgav1") {
++  public_include_dirs = [
++    ".",
++    "../externals/libgav1/src",
++  ]
++
++  include_dirs = [ "../externals/libgav1" ]
++
++  defines = [
++    "LIBGAV1_MAX_BITDEPTH=12",
++    "LIBGAV1_THREADPOOL_USE_STD_MUTEX",
++    "LIBGAV1_ENABLE_LOGGING=0",
++  ]
++
++  sources = [
++    "../externals/libgav1/src/buffer_pool.cc",
++    "../externals/libgav1/src/buffer_pool.h",
++    "../externals/libgav1/src/decoder.cc",
++    "../externals/libgav1/src/decoder_impl.cc",
++    "../externals/libgav1/src/decoder_impl.h",
++    "../externals/libgav1/src/decoder_settings.cc",
++    "../externals/libgav1/src/decoder_state.h",
++    "../externals/libgav1/src/dsp/arm/average_blend_neon.cc",
++    "../externals/libgav1/src/dsp/arm/average_blend_neon.h",
++    "../externals/libgav1/src/dsp/arm/cdef_neon.cc",
++    "../externals/libgav1/src/dsp/arm/cdef_neon.h",
++    "../externals/libgav1/src/dsp/arm/common_neon.h",
++    "../externals/libgav1/src/dsp/arm/convolve_10bit_neon.cc",
++    "../externals/libgav1/src/dsp/arm/convolve_neon.cc",
++    "../externals/libgav1/src/dsp/arm/convolve_neon.h",
++    "../externals/libgav1/src/dsp/arm/distance_weighted_blend_neon.cc",
++    "../externals/libgav1/src/dsp/arm/distance_weighted_blend_neon.h",
++    "../externals/libgav1/src/dsp/arm/film_grain_neon.cc",
++    "../externals/libgav1/src/dsp/arm/film_grain_neon.h",
++    "../externals/libgav1/src/dsp/arm/intra_edge_neon.cc",
++    "../externals/libgav1/src/dsp/arm/intra_edge_neon.h",
++    "../externals/libgav1/src/dsp/arm/intrapred_cfl_neon.cc",
++    "../externals/libgav1/src/dsp/arm/intrapred_cfl_neon.h",
++    "../externals/libgav1/src/dsp/arm/intrapred_directional_neon.cc",
++    "../externals/libgav1/src/dsp/arm/intrapred_directional_neon.h",
++    "../externals/libgav1/src/dsp/arm/intrapred_filter_neon.cc",
++    "../externals/libgav1/src/dsp/arm/intrapred_filter_neon.h",
++    "../externals/libgav1/src/dsp/arm/intrapred_neon.cc",
++    "../externals/libgav1/src/dsp/arm/intrapred_neon.h",
++    "../externals/libgav1/src/dsp/arm/intrapred_smooth_neon.cc",
++    "../externals/libgav1/src/dsp/arm/intrapred_smooth_neon.h",
++    "../externals/libgav1/src/dsp/arm/inverse_transform_10bit_neon.cc",
++    "../externals/libgav1/src/dsp/arm/inverse_transform_neon.cc",
++    "../externals/libgav1/src/dsp/arm/inverse_transform_neon.h",
++    "../externals/libgav1/src/dsp/arm/loop_filter_10bit_neon.cc",
++    "../externals/libgav1/src/dsp/arm/loop_filter_neon.cc",
++    "../externals/libgav1/src/dsp/arm/loop_filter_neon.h",
++    "../externals/libgav1/src/dsp/arm/loop_restoration_10bit_neon.cc",
++    "../externals/libgav1/src/dsp/arm/loop_restoration_neon.cc",
++    "../externals/libgav1/src/dsp/arm/loop_restoration_neon.h",
++    "../externals/libgav1/src/dsp/arm/mask_blend_neon.cc",
++    "../externals/libgav1/src/dsp/arm/mask_blend_neon.h",
++    "../externals/libgav1/src/dsp/arm/motion_field_projection_neon.cc",
++    "../externals/libgav1/src/dsp/arm/motion_field_projection_neon.h",
++    "../externals/libgav1/src/dsp/arm/motion_vector_search_neon.cc",
++    "../externals/libgav1/src/dsp/arm/motion_vector_search_neon.h",
++    "../externals/libgav1/src/dsp/arm/obmc_neon.cc",
++    "../externals/libgav1/src/dsp/arm/obmc_neon.h",
++    "../externals/libgav1/src/dsp/arm/super_res_neon.cc",
++    "../externals/libgav1/src/dsp/arm/super_res_neon.h",
++    "../externals/libgav1/src/dsp/arm/warp_neon.cc",
++    "../externals/libgav1/src/dsp/arm/warp_neon.h",
++    "../externals/libgav1/src/dsp/arm/weight_mask_neon.cc",
++    "../externals/libgav1/src/dsp/arm/weight_mask_neon.h",
++    "../externals/libgav1/src/dsp/average_blend.cc",
++    "../externals/libgav1/src/dsp/average_blend.h",
++    "../externals/libgav1/src/dsp/cdef.cc",
++    "../externals/libgav1/src/dsp/cdef.h",
++    "../externals/libgav1/src/dsp/common.h",
++    "../externals/libgav1/src/dsp/constants.cc",
++    "../externals/libgav1/src/dsp/constants.h",
++    "../externals/libgav1/src/dsp/convolve.cc",
++    "../externals/libgav1/src/dsp/convolve.h",
++    "../externals/libgav1/src/dsp/distance_weighted_blend.cc",
++    "../externals/libgav1/src/dsp/distance_weighted_blend.h",
++    "../externals/libgav1/src/dsp/dsp.cc",
++    "../externals/libgav1/src/dsp/dsp.h",
++    "../externals/libgav1/src/dsp/film_grain.cc",
++    "../externals/libgav1/src/dsp/film_grain.h",
++    "../externals/libgav1/src/dsp/film_grain_common.h",
++    "../externals/libgav1/src/dsp/intra_edge.cc",
++    "../externals/libgav1/src/dsp/intra_edge.h",
++    "../externals/libgav1/src/dsp/intrapred.cc",
++    "../externals/libgav1/src/dsp/intrapred.h",
++    "../externals/libgav1/src/dsp/intrapred_cfl.cc",
++    "../externals/libgav1/src/dsp/intrapred_cfl.h",
++    "../externals/libgav1/src/dsp/intrapred_directional.cc",
++    "../externals/libgav1/src/dsp/intrapred_directional.h",
++    "../externals/libgav1/src/dsp/intrapred_filter.cc",
++    "../externals/libgav1/src/dsp/intrapred_filter.h",
++    "../externals/libgav1/src/dsp/intrapred_smooth.cc",
++    "../externals/libgav1/src/dsp/intrapred_smooth.h",
++    "../externals/libgav1/src/dsp/inverse_transform.cc",
++    "../externals/libgav1/src/dsp/inverse_transform.h",
++    "../externals/libgav1/src/dsp/loop_filter.cc",
++    "../externals/libgav1/src/dsp/loop_filter.h",
++    "../externals/libgav1/src/dsp/loop_restoration.cc",
++    "../externals/libgav1/src/dsp/loop_restoration.h",
++    "../externals/libgav1/src/dsp/mask_blend.cc",
++    "../externals/libgav1/src/dsp/mask_blend.h",
++    "../externals/libgav1/src/dsp/motion_field_projection.cc",
++    "../externals/libgav1/src/dsp/motion_field_projection.h",
++    "../externals/libgav1/src/dsp/motion_vector_search.cc",
++    "../externals/libgav1/src/dsp/motion_vector_search.h",
++    "../externals/libgav1/src/dsp/obmc.cc",
++    "../externals/libgav1/src/dsp/obmc.h",
++    "../externals/libgav1/src/dsp/super_res.cc",
++    "../externals/libgav1/src/dsp/super_res.h",
++    "../externals/libgav1/src/dsp/warp.cc",
++    "../externals/libgav1/src/dsp/warp.h",
++    "../externals/libgav1/src/dsp/weight_mask.cc",
++    "../externals/libgav1/src/dsp/weight_mask.h",
++    "../externals/libgav1/src/dsp/x86/average_blend_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/average_blend_sse4.h",
++    "../externals/libgav1/src/dsp/x86/cdef_avx2.cc",
++    "../externals/libgav1/src/dsp/x86/cdef_avx2.h",
++    "../externals/libgav1/src/dsp/x86/cdef_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/cdef_sse4.h",
++    "../externals/libgav1/src/dsp/x86/common_avx2.h",
++    "../externals/libgav1/src/dsp/x86/common_sse4.h",
++    "../externals/libgav1/src/dsp/x86/convolve_avx2.cc",
++    "../externals/libgav1/src/dsp/x86/convolve_avx2.h",
++    "../externals/libgav1/src/dsp/x86/convolve_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/convolve_sse4.h",
++    "../externals/libgav1/src/dsp/x86/distance_weighted_blend_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/distance_weighted_blend_sse4.h",
++    "../externals/libgav1/src/dsp/x86/film_grain_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/film_grain_sse4.h",
++    "../externals/libgav1/src/dsp/x86/intra_edge_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/intra_edge_sse4.h",
++    "../externals/libgav1/src/dsp/x86/intrapred_cfl_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/intrapred_cfl_sse4.h",
++    "../externals/libgav1/src/dsp/x86/intrapred_directional_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/intrapred_directional_sse4.h",
++    "../externals/libgav1/src/dsp/x86/intrapred_filter_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/intrapred_filter_sse4.h",
++    "../externals/libgav1/src/dsp/x86/intrapred_smooth_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/intrapred_smooth_sse4.h",
++    "../externals/libgav1/src/dsp/x86/intrapred_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/intrapred_sse4.h",
++    "../externals/libgav1/src/dsp/x86/inverse_transform_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/inverse_transform_sse4.h",
++    "../externals/libgav1/src/dsp/x86/loop_filter_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/loop_filter_sse4.h",
++    "../externals/libgav1/src/dsp/x86/loop_restoration_10bit_avx2.cc",
++    "../externals/libgav1/src/dsp/x86/loop_restoration_10bit_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/loop_restoration_avx2.cc",
++    "../externals/libgav1/src/dsp/x86/loop_restoration_avx2.h",
++    "../externals/libgav1/src/dsp/x86/loop_restoration_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/loop_restoration_sse4.h",
++    "../externals/libgav1/src/dsp/x86/mask_blend_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/mask_blend_sse4.h",
++    "../externals/libgav1/src/dsp/x86/motion_field_projection_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/motion_field_projection_sse4.h",
++    "../externals/libgav1/src/dsp/x86/motion_vector_search_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/motion_vector_search_sse4.h",
++    "../externals/libgav1/src/dsp/x86/obmc_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/obmc_sse4.h",
++    "../externals/libgav1/src/dsp/x86/super_res_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/super_res_sse4.h",
++    "../externals/libgav1/src/dsp/x86/transpose_sse4.h",
++    "../externals/libgav1/src/dsp/x86/warp_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/warp_sse4.h",
++    "../externals/libgav1/src/dsp/x86/weight_mask_sse4.cc",
++    "../externals/libgav1/src/dsp/x86/weight_mask_sse4.h",
++    "../externals/libgav1/src/film_grain.cc",
++    "../externals/libgav1/src/film_grain.h",
++    "../externals/libgav1/src/frame_buffer.cc",
++    "../externals/libgav1/src/frame_buffer_utils.h",
++    "../externals/libgav1/src/frame_scratch_buffer.h",
++    "../externals/libgav1/src/gav1/decoder.h",
++    "../externals/libgav1/src/gav1/decoder_buffer.h",
++    "../externals/libgav1/src/gav1/decoder_settings.h",
++    "../externals/libgav1/src/gav1/frame_buffer.h",
++    "../externals/libgav1/src/gav1/status_code.h",
++    "../externals/libgav1/src/gav1/symbol_visibility.h",
++    "../externals/libgav1/src/gav1/version.h",
++    "../externals/libgav1/src/internal_frame_buffer_list.cc",
++    "../externals/libgav1/src/internal_frame_buffer_list.h",
++    "../externals/libgav1/src/loop_restoration_info.cc",
++    "../externals/libgav1/src/loop_restoration_info.h",
++    "../externals/libgav1/src/motion_vector.cc",
++    "../externals/libgav1/src/motion_vector.h",
++    "../externals/libgav1/src/obu_parser.cc",
++    "../externals/libgav1/src/obu_parser.h",
++    "../externals/libgav1/src/post_filter.h",
++    "../externals/libgav1/src/post_filter/cdef.cc",
++    "../externals/libgav1/src/post_filter/deblock.cc",
++    "../externals/libgav1/src/post_filter/loop_restoration.cc",
++    "../externals/libgav1/src/post_filter/post_filter.cc",
++    "../externals/libgav1/src/post_filter/super_res.cc",
++    "../externals/libgav1/src/prediction_mask.cc",
++    "../externals/libgav1/src/prediction_mask.h",
++    "../externals/libgav1/src/quantizer.cc",
++    "../externals/libgav1/src/quantizer.h",
++    "../externals/libgav1/src/reconstruction.cc",
++    "../externals/libgav1/src/reconstruction.h",
++    "../externals/libgav1/src/residual_buffer_pool.cc",
++    "../externals/libgav1/src/residual_buffer_pool.h",
++    "../externals/libgav1/src/status_code.cc",
++    "../externals/libgav1/src/symbol_decoder_context.cc",
++    "../externals/libgav1/src/symbol_decoder_context.h",
++    "../externals/libgav1/src/threading_strategy.cc",
++    "../externals/libgav1/src/threading_strategy.h",
++    "../externals/libgav1/src/tile.h",
++    "../externals/libgav1/src/tile/bitstream/mode_info.cc",
++    "../externals/libgav1/src/tile/bitstream/palette.cc",
++    "../externals/libgav1/src/tile/bitstream/partition.cc",
++    "../externals/libgav1/src/tile/bitstream/transform_size.cc",
++    "../externals/libgav1/src/tile/prediction.cc",
++    "../externals/libgav1/src/tile/tile.cc",
++    "../externals/libgav1/src/tile_scratch_buffer.cc",
++    "../externals/libgav1/src/tile_scratch_buffer.h",
++    "../externals/libgav1/src/utils/array_2d.h",
++    "../externals/libgav1/src/utils/bit_mask_set.h",
++    "../externals/libgav1/src/utils/bit_reader.cc",
++    "../externals/libgav1/src/utils/bit_reader.h",
++    "../externals/libgav1/src/utils/block_parameters_holder.cc",
++    "../externals/libgav1/src/utils/block_parameters_holder.h",
++    "../externals/libgav1/src/utils/blocking_counter.h",
++    "../externals/libgav1/src/utils/common.h",
++    "../externals/libgav1/src/utils/compiler_attributes.h",
++    "../externals/libgav1/src/utils/constants.cc",
++    "../externals/libgav1/src/utils/constants.h",
++    "../externals/libgav1/src/utils/cpu.cc",
++    "../externals/libgav1/src/utils/cpu.h",
++    "../externals/libgav1/src/utils/dynamic_buffer.h",
++    "../externals/libgav1/src/utils/entropy_decoder.cc",
++    "../externals/libgav1/src/utils/entropy_decoder.h",
++    "../externals/libgav1/src/utils/executor.cc",
++    "../externals/libgav1/src/utils/executor.h",
++    "../externals/libgav1/src/utils/logging.cc",
++    "../externals/libgav1/src/utils/logging.h",
++    "../externals/libgav1/src/utils/memory.h",
++    "../externals/libgav1/src/utils/queue.h",
++    "../externals/libgav1/src/utils/raw_bit_reader.cc",
++    "../externals/libgav1/src/utils/raw_bit_reader.h",
++    "../externals/libgav1/src/utils/reference_info.h",
++    "../externals/libgav1/src/utils/segmentation.cc",
++    "../externals/libgav1/src/utils/segmentation.h",
++    "../externals/libgav1/src/utils/segmentation_map.cc",
++    "../externals/libgav1/src/utils/segmentation_map.h",
++    "../externals/libgav1/src/utils/stack.h",
++    "../externals/libgav1/src/utils/threadpool.cc",
++    "../externals/libgav1/src/utils/threadpool.h",
++    "../externals/libgav1/src/utils/types.h",
++    "../externals/libgav1/src/utils/unbounded_queue.h",
++    "../externals/libgav1/src/utils/vector.h",
++    "../externals/libgav1/src/version.cc",
++    "../externals/libgav1/src/warp_prediction.cc",
++    "../externals/libgav1/src/warp_prediction.h",
++    "../externals/libgav1/src/yuv_buffer.cc",
++    "../externals/libgav1/src/yuv_buffer.h",
++  ]
++}
+diff --git a/third_party/libyuv/BUILD.gn b/third_party/libyuv/BUILD.gn
+new file mode 100644
+index 0000000000..b158913364
+--- /dev/null
++++ b/third_party/libyuv/BUILD.gn
+@@ -0,0 +1,71 @@
++# Copyright 2022 The Chromium Authors. All rights reserved.
++# Use of this source code is governed by a BSD-style license that can be
++# found in the LICENSE file.
++
++import("../third_party.gni")
++
++third_party("libyuv") {
++  public_include_dirs = [
++    ".",
++    "../externals/libyuv/include",
++  ]
++
++  include_dirs = [ "../externals/libyuv" ]
++
++  sources = [
++    "../externals/libyuv/source/compare.cc",
++    "../externals/libyuv/source/compare_common.cc",
++    "../externals/libyuv/source/compare_gcc.cc",
++    "../externals/libyuv/source/compare_mmi.cc",
++    "../externals/libyuv/source/compare_msa.cc",
++    "../externals/libyuv/source/compare_neon.cc",
++    "../externals/libyuv/source/compare_neon64.cc",
++    "../externals/libyuv/source/compare_win.cc",
++    "../externals/libyuv/source/convert.cc",
++    "../externals/libyuv/source/convert_argb.cc",
++    "../externals/libyuv/source/convert_from.cc",
++    "../externals/libyuv/source/convert_from_argb.cc",
++    "../externals/libyuv/source/convert_jpeg.cc",
++    "../externals/libyuv/source/convert_to_argb.cc",
++    "../externals/libyuv/source/convert_to_i420.cc",
++    "../externals/libyuv/source/cpu_id.cc",
++    "../externals/libyuv/source/mjpeg_decoder.cc",
++    "../externals/libyuv/source/mjpeg_validate.cc",
++    "../externals/libyuv/source/planar_functions.cc",
++    "../externals/libyuv/source/rotate.cc",
++    "../externals/libyuv/source/rotate_any.cc",
++    "../externals/libyuv/source/rotate_argb.cc",
++    "../externals/libyuv/source/rotate_common.cc",
++    "../externals/libyuv/source/rotate_gcc.cc",
++    "../externals/libyuv/source/rotate_lsx.cc",
++    "../externals/libyuv/source/rotate_mmi.cc",
++    "../externals/libyuv/source/rotate_msa.cc",
++    "../externals/libyuv/source/rotate_neon.cc",
++    "../externals/libyuv/source/rotate_neon64.cc",
++    "../externals/libyuv/source/rotate_win.cc",
++    "../externals/libyuv/source/row_any.cc",
++    "../externals/libyuv/source/row_common.cc",
++    "../externals/libyuv/source/row_gcc.cc",
++    "../externals/libyuv/source/row_lasx.cc",
++    "../externals/libyuv/source/row_lsx.cc",
++    "../externals/libyuv/source/row_mmi.cc",
++    "../externals/libyuv/source/row_msa.cc",
++    "../externals/libyuv/source/row_neon.cc",
++    "../externals/libyuv/source/row_neon64.cc",
++    "../externals/libyuv/source/row_win.cc",
++    "../externals/libyuv/source/scale.cc",
++    "../externals/libyuv/source/scale_any.cc",
++    "../externals/libyuv/source/scale_argb.cc",
++    "../externals/libyuv/source/scale_common.cc",
++    "../externals/libyuv/source/scale_gcc.cc",
++    "../externals/libyuv/source/scale_lsx.cc",
++    "../externals/libyuv/source/scale_mmi.cc",
++    "../externals/libyuv/source/scale_msa.cc",
++    "../externals/libyuv/source/scale_neon.cc",
++    "../externals/libyuv/source/scale_neon64.cc",
++    "../externals/libyuv/source/scale_rgb.cc",
++    "../externals/libyuv/source/scale_uv.cc",
++    "../externals/libyuv/source/scale_win.cc",
++    "../externals/libyuv/source/video_common.cc",
++  ]
++}

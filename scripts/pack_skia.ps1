@@ -74,7 +74,7 @@ $is_ios_simulator = $Target -like 'ios-*-simulator'
 # mac과 iOS는 같은 Xcode 도구로 싸고 배치도 같다. 갈리는 것은 패치 목록과 toolchain 키뿐이다.
 $is_apple = $is_mac -or $is_ios
 $target_part = if ($is_android -or $is_apple) { "$Target-" } else { '' }
-# rust crate 고지 사본의 자리다. iOS 기기와 시뮬레이터는 같은 lock(skia-157-bazel-rust-ios.patch)으로
+# rust crate 고지 사본의 자리다. iOS 기기와 시뮬레이터는 같은 lock(skia-160-bazel-rust-ios.patch)으로
 # 같은 crate가 서므로 사본 하나(ios-arm64)를 함께 쓴다.
 $license_target = if ($is_ios) { 'ios-arm64' } else { $Target }
 if (-not $SkiaRoot) {
@@ -173,6 +173,7 @@ $module_header_files = @('modules/skshaper/utils/FactoryHelpers.h')
 # 두 대상 모두 1로 되돌렸다. mac-arm64의 r1은 첫 macOS 패키지다 (Skia 157).
 # 같은 157 안에서 m157 머리(174579d74e, 2026-11-18)로 옮기며 다시 모두 1이다 —
 # 이름의 commit 부분이 b94213a11b3a에서 174579d74ec7로 바뀐다.
+# 160(55ad93ee3c, chrome/m160)으로 옮기며 다시 모두 1이다.
 $package_revisions = @{
     'win-x64'       = 1
     'android-arm64' = 1
@@ -1372,29 +1373,29 @@ if (Test-Path -LiteralPath $milestone_file -PathType Leaf) {
 }
 # build_skia.ps1이 거는 것과 같은 목록이다. 모듈 패치 다섯은 언제나, rust 패치는
 # 대상마다 다른 것을 건다.
-$patches = @('skia-157-separable-avif.patch', 'skia-157-skshaper-legacy-split.patch',
-    'skia-157-runtime-icu-system.patch', 'skia-157-module-archives.patch',
-    'skia-157-separable-libgrapheme.patch')
+$patches = @('skia-160-separable-avif.patch', 'skia-160-skshaper-legacy-split.patch',
+    'skia-160-runtime-icu-system.patch', 'skia-160-module-archives.patch',
+    'skia-160-separable-libgrapheme.patch')
 if ($is_ios) {
-    $patches += 'skia-157-ios-arm64-only.patch'
+    $patches += 'skia-160-ios-arm64-only.patch'
 }
 if ($png_codec -eq 'rust') {
     $patches += if ($is_ios) {
-        @('skia-157-bazel-rust-mac-toolchain.patch', 'skia-157-bazel-rust-ios.patch')
+        @('skia-160-bazel-rust-mac-toolchain.patch', 'skia-160-bazel-rust-ios.patch')
     }
     elseif ($is_mac) {
-        @('skia-157-bazel-rust-mac-toolchain.patch')
+        @('skia-160-bazel-rust-mac-toolchain.patch')
     }
     elseif ($is_android) {
-        @('skia-157-bazel-rust-android-ndk.patch',
-            'skia-157-bazel-rust-android-triples.patch',
-            'skia-157-bazel-rust-android-platform.patch') +
+        @('skia-160-bazel-rust-android-ndk.patch',
+            'skia-160-bazel-rust-android-triples.patch',
+            'skia-160-bazel-rust-android-platform.patch') +
         # Mac에서 세웠으면 exec 도구를 링크하는 mac의 것도 걸렸다 (build_skia.ps1).
-        @(if ((Get-NdkHost) -eq 'darwin-x86_64') { 'skia-157-bazel-rust-mac-toolchain.patch' })
+        @(if ((Get-NdkHost) -eq 'darwin-x86_64') { 'skia-160-bazel-rust-mac-toolchain.patch' })
     }
     else {
-        @('skia-157-bazel-rust-windows-outputs.patch',
-            'skia-157-bazel-rust-windows-debug-crt.patch')
+        @('skia-160-bazel-rust-windows-outputs.patch',
+            'skia-160-bazel-rust-windows-debug-crt.patch')
     }
 }
 

@@ -26,7 +26,7 @@ so the toolchain files and trampolines (clang.sh included) name one path. A
 second toolchain, mac_arm64_ndk_arm64_toolchain, registers the same
 cc_toolchain with macos/arm64 as the exec platform. On the Mac the exec tools
 (process_wrapper, build scripts) link through Skia's mac toolchain, which
-needs skia-157-bazel-rust-mac-toolchain.patch as well.
+needs skia-160-bazel-rust-mac-toolchain.patch as well.
 
 Checked on Skia 157 (b94213a11b, chrome/m157) under WSL2 Ubuntu 24.04, NDK r27d,
 and on Skia 157 (174579d74e, chrome/m157) on macOS 27.2 (arm64), NDK r27d from

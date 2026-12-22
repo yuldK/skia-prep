@@ -529,7 +529,7 @@ Collect Shape(const sk_sp<SkFontMgr>& fonts, const char* utf8,
 
 void ProbeText() {
 #if defined(PROBE_TEXT_FALLBACK)
-    // 플랫폼 ICU가 없는 기기를 흉내 낸다. 로더의 시험용 손잡이(skia-157-runtime-icu-system.patch)로
+    // 플랫폼 ICU가 없는 기기를 흉내 낸다. 로더의 시험용 손잡이(skia-160-runtime-icu-system.patch)로
     // ICU를 열지 않게 하고, 소비자가 쓸 길(BestAvailableUnicode)이 libgrapheme으로 물러서는지 본다.
 #if defined(_WIN32)
     _putenv_s("SKIA_PREP_ICU_DISABLE", "1");

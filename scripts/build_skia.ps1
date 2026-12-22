@@ -34,7 +34,7 @@
 #   ios-arm64     : macOS에서 돈다. iPhone·iPad 기기용. Xcode의 Apple clang, Metal.
 #   ios-arm64-simulator : macOS에서 돈다. Apple Silicon Mac의 iOS 시뮬레이터용.
 # Android가 Windows에서 서지 않는 것은 rust png 때문이다. Skia의 Bazel NDK 도구사슬은
-# linux x86_64 호스트만 알고, skia-157-bazel-rust-android-ndk.patch가 Apple Silicon Mac을
+# linux x86_64 호스트만 알고, skia-160-bazel-rust-android-ndk.patch가 Apple Silicon Mac을
 # 더한다 (docs/skia-build.md 8). macOS도 같은 이유로 Mac이 든다 — Bazel의 mac 도구사슬이
 # 그 기계의 Xcode SDK를 symlink한다 (9장).
 # -Toolchain·-ClangPath는 Windows 대상에서만 뜻이 있고, Android에서는 -NdkPath가
@@ -92,7 +92,7 @@ if ($is_android -and $windows_host) {
 
 Skia builds its rust png codec through Bazel, and the Bazel NDK toolchain runs
 on a linux x86_64 or macOS arm64 host (toolchain/BUILD.bazel with
-skia-157-bazel-rust-android-ndk.patch). Run this script with pwsh inside WSL,
+skia-160-bazel-rust-android-ndk.patch). Run this script with pwsh inside WSL,
 against a Skia tree on the Linux file system, or on the Mac.
 "@
 }
@@ -497,7 +497,7 @@ Do one of these:
 # 다른 판번도 받되 경고한다 — 이 저장소가 실측한 것은 그 하나뿐이다.
 #
 # rust 갈래의 C++ 브리지도 이 NDK로 컴파일된다. Skia의 Bazel은 원래 NDK r21e를 받아
-# 썼는데, skia-157-bazel-rust-android-ndk.patch가 이것을 쓰게 한다 (SKIA_PREP_ANDROID_NDK).
+# 썼는데, skia-160-bazel-rust-android-ndk.patch가 이것을 쓰게 한다 (SKIA_PREP_ANDROID_NDK).
 # 그 판번은 toolchain.json의 rust_bridge_ndk_revision에 적어 둘이 같은지 남긴다.
 $expected_ndk_major = '27'
 $expected_ndk_revision = '27.3.13750724'
@@ -756,7 +756,7 @@ if ($argument_text -match 'skia_use_libgrapheme\s*=\s*true') {
 if ($argument_text -match 'skia_use_icu\s*=\s*true') {
     $required_externals.Add('icu')
 }
-# skia-157-separable-avif.patch의 인자다. libavif가 libgav1(AV1 디코더)과 libyuv
+# skia-160-separable-avif.patch의 인자다. libavif가 libgav1(AV1 디코더)과 libyuv
 # (YUV -> RGB)를 끌어온다 (third_party/libavif/BUILD.gn).
 if ($argument_text -match 'skia_prep_avif_archive\s*=\s*true') {
     $required_externals.Add('libavif')
@@ -838,7 +838,7 @@ elseif ($is_android) {
     $ndk_clang = Join-Path $ndk "toolchains/llvm/prebuilt/$ndk_host/bin/clang"
     $compiler_version = (& $ndk_clang --version | Select-Object -First 1).Trim()
     $argument_text += "`nndk = `"{0}`"`n" -f $ndk
-    # rust 코덱의 Bazel 도구사슬이 같은 NDK를 쓴다 (skia-157-bazel-rust-android-ndk.patch).
+    # rust 코덱의 Bazel 도구사슬이 같은 NDK를 쓴다 (skia-160-bazel-rust-android-ndk.patch).
     # GN의 bazel_build.py가 부르는 bazelisk가 이 환경을 물려받는다.
     $env:SKIA_PREP_ANDROID_NDK = $ndk
 }
@@ -980,8 +980,8 @@ Run: git submodule update --init third_party/skia-externals/$name
 # 2. 패치.
 #    모듈 패치 셋은 **대상과 png 갈래에 무관하게 언제나** 건다. 기능을 기존
 #    아카이브와 떼어 놓는 것이 셋의 목적이다 (docs/skia-build.md 6).
-#      separable-avif        : AVIF 디코더를 skia 밖의 avif_decoder로 세운다.
-#                              skia_use_libavif는 SkCodec의 기본 목록에 AVIF를 넣는다.
+#      separable-avif        : Skia가 159에서 지운 libavif 코덱을 되살려 skia 밖의
+#                              avif_decoder로 세운다. 기본 디코더 목록에는 넣지 않는다.
 #      skshaper-legacy-split : HarfBuzz·SkUnicode를 부르는 옛 SkShaper 함수를 다른
 #                              오브젝트로 옮긴다. SVG만 쓰는 소비자가 그 둘 없이 링크된다.
 #      runtime-icu-system    : runtime ICU가 Android의 libicu.so, Windows의 icu.dll,
@@ -1002,13 +1002,13 @@ Run: git submodule update --init third_party/skia-externals/$name
 #    148이 요구하던 Direct3D `operator==` 패치는 152에서 필요 없어졌다
 #    (`GrD3DBackendSurface.cpp`가 더 이상 가드 밖에서 부르지 않는다. Debug로 실측).
 $patch_set = @(
-    @('skia-157-separable-avif.patch', 'separable avif'),
-    @('skia-157-skshaper-legacy-split.patch', 'skshaper legacy split'),
-    @('skia-157-runtime-icu-system.patch', 'runtime icu system'),
-    @('skia-157-module-archives.patch', 'module archives'),
-    @('skia-157-separable-libgrapheme.patch', 'separable libgrapheme'))
-#      mac-arm64     : Bazel의 mac 도구사슬이 Xcode의 ld로 링크하고(받아 쓰는 lld 22가
-#                      macOS 27 SDK의 .tbd를 읽지 못한다), C++ 하한을 GN과 같은
+    @('skia-160-separable-avif.patch', 'separable avif'),
+    @('skia-160-skshaper-legacy-split.patch', 'skshaper legacy split'),
+    @('skia-160-runtime-icu-system.patch', 'runtime icu system'),
+    @('skia-160-module-archives.patch', 'module archives'),
+    @('skia-160-separable-libgrapheme.patch', 'separable libgrapheme'))
+#      mac-arm64     : Bazel의 mac 도구사슬이 Xcode의 ld로 링크하고(157이 받던 lld 22가
+#                      macOS 27 SDK의 .tbd를 읽지 못했다), C++ 하한을 GN과 같은
 #                      macOS 11로 둔다 (docs/skia-build.md 9). 플랫폼은 Skia의 BUILD.gn이
 #                      mac에서는 원래 넘기고, 산출물 이름도 Linux와 같은 lib*.a다.
 #      ios-*         : mac의 그것 위에, Bazel이 mac의 clang으로 iOS 기기·시뮬레이터 SDK를
@@ -1019,26 +1019,26 @@ $patch_set = @(
 #                              되어 크기가 두 배가 되고, 서드파티 앱은 arm64e를 낼 수 없다.
 # 하나만 더할 때는 쉼표로 감싸야 한다 — 그러지 않으면 += 가 그 쌍의 두 문자열을 따로 붙인다.
 if ($is_ios) {
-    $patch_set += , @('skia-157-ios-arm64-only.patch', 'ios arm64 only')
+    $patch_set += , @('skia-160-ios-arm64-only.patch', 'ios arm64 only')
 }
 if ($RustPng -and $is_apple) {
-    $patch_set += , @('skia-157-bazel-rust-mac-toolchain.patch', 'rust mac toolchain')
+    $patch_set += , @('skia-160-bazel-rust-mac-toolchain.patch', 'rust mac toolchain')
     if ($is_ios) {
-        $patch_set += , @('skia-157-bazel-rust-ios.patch', 'rust ios')
+        $patch_set += , @('skia-160-bazel-rust-ios.patch', 'rust ios')
     }
 }
 elseif ($RustPng) {
     $patch_set += if ($is_android) {
-        @(@('skia-157-bazel-rust-android-ndk.patch', 'rust android ndk'),
-            @('skia-157-bazel-rust-android-triples.patch', 'rust android triples'),
-            @('skia-157-bazel-rust-android-platform.patch', 'rust android platform'))
+        @(@('skia-160-bazel-rust-android-ndk.patch', 'rust android ndk'),
+            @('skia-160-bazel-rust-android-triples.patch', 'rust android triples'),
+            @('skia-160-bazel-rust-android-platform.patch', 'rust android platform'))
     }
     else {
-        @(@('skia-157-bazel-rust-windows-outputs.patch', 'rust png outputs'),
-            @('skia-157-bazel-rust-windows-debug-crt.patch', 'rust png debug CRT'))
+        @(@('skia-160-bazel-rust-windows-outputs.patch', 'rust png outputs'),
+            @('skia-160-bazel-rust-windows-debug-crt.patch', 'rust png debug CRT'))
     }
     if ($is_android -and $mac_host) {
-        $patch_set += , @('skia-157-bazel-rust-mac-toolchain.patch', 'rust mac toolchain')
+        $patch_set += , @('skia-160-bazel-rust-mac-toolchain.patch', 'rust mac toolchain')
     }
 }
 if ($patch_set) {
@@ -1069,7 +1069,7 @@ so this script cannot manage them. Apply them by hand from a checkout of that tr
     # 세우는 트리에는 뺄 것이 없다. 서로 위에 얹힌 패치가 있으므로 더 뺄 것이 없을 때까지
     # 되풀이한다 (위에 얹힌 것이 먼저 빠진다).
     $wanted = @($patches | ForEach-Object { [System.IO.Path]::GetFileName($_.path) })
-    $unwanted = @(Get-ChildItem -LiteralPath (Join-Path $repository_root 'third_party/patches') -Filter 'skia-157-*.patch' |
+    $unwanted = @(Get-ChildItem -LiteralPath (Join-Path $repository_root 'third_party/patches') -Filter 'skia-160-*.patch' |
             Where-Object { $_.Name -notin $wanted } | Sort-Object Name -Descending)
     do {
         $removed = $false

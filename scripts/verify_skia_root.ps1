@@ -67,8 +67,8 @@ $components += @($feature_map.features.PSObject.Properties |
         ForEach-Object { $_.Value.libraries.$Target } |
         Select-Object -Unique)
 # 이 저장소가 고정한 Skia의 밀번이다 (docs/skia-build.md 7).
-# rust png 갈래는 152 아래에서 아예 서지 않는다 (5.3). 패치는 157에 맞춰 떴다.
-$minimum_milestone = 157
+# rust png 갈래는 152 아래에서 아예 서지 않는다 (5.3). 패치는 160에 맞춰 떴다.
+$minimum_milestone = 160
 # win-x64는 luil CMakeLists.txt의 LUIL_SKIA_REQUIRED_ARGUMENTS와 같은 목록이다.
 # android-arm64·mac-arm64는 luil에 아직 짝이 없다 — 이 저장소의 args가 켜는 것을
 # 그대로 요구한다 (docs/skia-build.md 8·9).
@@ -104,7 +104,7 @@ else {
 $forbidden_arguments = @(
     @{ name = 'is_trivial_abi'; reason = 'would change the ABI seen by MSVC consumers' },
     @{ name = 'skia_use_partition_alloc'; reason = 'defaults to is_clang; pulls in a new external' },
-    @{ name = 'skia_use_libavif'; reason = 'puts AVIF in the default decoder list of skia itself' },
+    @{ name = 'skia_use_crabbyavif'; reason = 'puts AVIF in the default decoder list of skia itself, and needs CrabbyAvif' },
     @{ name = 'skia_use_system_icu'; reason = 'the package loads the platform ICU at run time instead' },
     @{ name = 'skia_enable_packed_422_yuv'; reason = 'Skia 157 .gn turns it on; it adds a public define that changes SkYUVAInfo' })
 $failures = [System.Collections.Generic.List[string]]::new()
@@ -437,7 +437,7 @@ foreach ($configuration in $Configurations) {
 
     # Android에서 아카이브에 물을 것은 CPU다. libskia.a는 GN이 NDK로 세우므로
     # 언제나 맞는다. 어긋나는 것은 rust 아카이브다 — GN이 Bazel에 Android
-    # 플랫폼을 넘기지 않으면(skia-157-bazel-rust-android-platform.patch가 빠지면)
+    # 플랫폼을 넘기지 않으면(skia-160-bazel-rust-android-platform.patch가 빠지면)
     # 그것만 조용히 호스트(x86_64)용으로 서고, 링크 단계에서야 드러난다.
     if ($is_android) {
         $elf_archives = @('libskia.a')
@@ -467,7 +467,7 @@ foreach ($configuration in $Configurations) {
     # iOS는 둘이 더 있다. 플랫폼(LC_BUILD_VERSION의 2 기기, 7 시뮬레이터)이 대상과 다른
     # member가 있으면 실패다 — 같은 arm64라 CPU로는 가려지지 않고, 기기용 아카이브에
     # 시뮬레이터 오브젝트가 섞이면 소비자의 링크에서야 드러난다. 그리고 fat 아카이브(arm64e가
-    # 붙은 것, skia-157-ios-arm64-only.patch가 빠진 빌드)도 실패다.
+    # 붙은 것, skia-160-ios-arm64-only.patch가 빠진 빌드)도 실패다.
     if ($is_apple) {
         $toolchain_file = Join-Path $directory 'toolchain.json'
         $declared = ''
@@ -511,7 +511,7 @@ foreach ($configuration in $Configurations) {
     }
 
     # runtime ICU가 정말 runtime 로더로 섰는가. BUILD.gn은 그 로더를 플랫폼마다 따로 켜고
-    # (skia-157-runtime-icu-system.patch), 켜지지 않은 플랫폼에서는 **ICU 전체를 컴파일해**
+    # (skia-160-runtime-icu-system.patch), 켜지지 않은 플랫폼에서는 **ICU 전체를 컴파일해**
     # 아카이브에 넣는다 — args.gn의 skia_use_runtime_icu는 그대로 true라 위의 검사를 지난다.
     # iOS를 처음 세웠을 때 libskunicode_icu.a가 mac의 70 KB 대신 14 MB였다 (2026-11-25).
     # 로더가 든 아카이브에는 패치의 시험 손잡이 이름(SKIA_PREP_ICU_DISABLE)이 문자열로 있다.

@@ -3,7 +3,7 @@ passes nothing, so Bazel builds the rust png codec for the host (linux x86_64)
 and the archive cannot link into an arm64 binary.
 
 This adds the arm64 case only. arm32 would also need armv7-linux-androideabi
-in MODULE.bazel (skia-152-bazel-rust-android-triples.patch adds arm64 alone),
+in MODULE.bazel (skia-160-bazel-rust-android-triples.patch adds arm64 alone),
 and there is no Android x64 platform in bazel/platform. Builds without rust
 are not affected.
 

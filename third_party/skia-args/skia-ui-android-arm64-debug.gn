@@ -55,7 +55,7 @@ skia_use_system_zlib = false
 # 쓴다. 여는 것은 Android 12(API 31)부터 NDK 라이브러리인 libicu.so
 # (ndk_api 26과 무관하게 dlopen한다. 그 아래 판에서는 SkUnicodes::ICU::Make가
 # nullptr을 돌려주고 소비자가 primitive로 물러선다)다.
-# Skia의 로더는 그 이름을 몰라 skia-152-runtime-icu-system.patch가 가르친다.
+# Skia의 로더는 그 이름을 몰라 skia-160-runtime-icu-system.patch가 가르친다.
 # system_* 은 기본값이 is_official_build라 Release에서 저절로 켜지므로 끈다.
 skia_use_harfbuzz = true
 skia_use_system_harfbuzz = false
@@ -89,12 +89,10 @@ skia_use_dng_sdk = false
 skia_use_piex = false
 skia_use_lua = false
 skia_use_jpeg_gainmaps = false
-# AVIF 디코더다 (libavif + libgav1 + libyuv). skia_use_libavif는 SkCodec의 기본
-# 디코더 목록에 AVIF를 넣어 **모든 소비자가 세 라이브러리를 링크하게 만든다.**
-# 그래서 끄고, skia-152-separable-avif.patch의 인자로 avif_decoder를 skia 밖에
-# 따로 세운다. 쓰는 소비자가 SkCodecs::Register(SkAvifDecoder::LibAvif::Decoder())로
-# 등록한다. CrabbyAvif는 Skia가 Android 프레임워크 빌드에서만 연다.
-skia_use_libavif = false
+# AVIF 디코더다 (libavif + libgav1 + libyuv). Skia는 159에서 이 코덱을 지우고 CrabbyAvif만
+# 남겼는데, 그것은 Android 프레임워크 빌드에서만 선다. skia-160-separable-avif.patch가 코덱을
+# 되살려 avif_decoder를 skia 밖에 따로 세운다 — AVIF를 쓰지 않는 소비자는 세 라이브러리를
+# 링크하지 않는다. 쓰는 소비자가 SkCodecs::Register(SkAvifDecoder::LibAvif::Decoder())로 등록한다.
 skia_use_crabbyavif = false
 skia_prep_avif_archive = true
 # 기본값이 is_android && ndk_api >= 30이다. ndk_api를 올리면 저절로 켜져
