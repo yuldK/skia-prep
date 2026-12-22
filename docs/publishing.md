@@ -299,7 +299,7 @@ pwsh scripts/pack_skia.ps1 -Target android-arm64 -Configuration Debug -Destinati
 **기능 probe도 기기에서 돌린다.** `probe_features.ps1 -Target android-arm64`가 기능마다
 실행 파일을 세우고(실행하지는 않는다), adb로 올려 돌린다. 시험 이미지가 박혀 있어 실행
 파일 하나로 돈다. r2는 android_probe와 기능 probe 열 갈래가 Release·Debug 모두 통과했고,
-157 r1과 160 r1은 `text_fallback`을 더한 열한 갈래가 통과했다 (160은 에뮬레이터에서).
+157 r1과 160 r1은 `text_fallback`을 더한 열한 갈래가 통과했다 (160은 에뮬레이터와 실기기에서).
 
 실측:
 

@@ -1022,7 +1022,7 @@ device lost·`vkWaitForFences`, 서브셋 clamp, `GrResourceCache`). Graphite �
 | rust 아카이브 | 걷는 수가 같다 (Release: mac·iOS 586개, Android 650개, Windows 490개. 강한 중복은 mac·iOS 1, Android 0이고, Windows에 남는 158은 `link.exe`가 접는 COMDAT이다, 8.5) |
 | 크기 | 기존 목록만 링크한 base Release가 mac +25,064 B, iOS 기기 +8,304 B, 시뮬레이터 +24,872 B, Android +99,472 B, **Windows +268,800 B** (아래) |
 | 픽셀 | Windows에서 157 r1과 맞대어 디코드·축소·색 변환 일곱 장이 Release·Debug 모두 바이트까지 같다. 시간도 ±8 % 안이다 |
-| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`, iOS 기기는 `built`. Android는 에뮬레이터에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다. Windows는 Release·Debug·심볼 패키지에서 열한 갈래(Direct3D 12 포함)가 모두 `passed` |
+| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`, iOS 기기는 `built`. Android는 에뮬레이터와 실기기(Galaxy S22 Ultra)에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다. Windows는 Release·Debug·심볼 패키지에서 열한 갈래(Direct3D 12 포함)가 모두 `passed` |
 | luil | mac 패키지로 두 구성이 경고 없이 빌드됐다. CTest 2,290개에서 Release 8개·Debug 10개가 실패했는데, 두 구성을 한꺼번에 돌린 실행이었고 겹치지 않게 다시 돌리면 모두 통과했다 |
 
 rust 고지 사본에서 crate 말고 Rust 표준 라이브러리의 고지도 바뀌었다 (Android·iOS). 전에는
@@ -1401,12 +1401,18 @@ Linux와 다른 것은 셋이다.
 에뮬레이터는 실기기를 갈음하지 않는다 — GPU가 호스트의 것을 거쳐 오고, 글꼴 목록도
 이미지마다 다르다 (`NotoColorEmojiLegacy.ttf`·`NotoSerifKhmer-Regular.otf`가 없고
 `/product/etc/fonts_customization.xml`이 없다는 디버그 로그가 남았다. Skia의 경고는
-없었다). 실기기에서는 이 Mac에서 세운 패키지를 아직 돌리지 않았다.
+없었다). 실기기에서는 157 패키지를 돌리지 않았다 (160은 아래).
 
 **Skia 160(`55ad93ee3c`)도 여기서 세웠다** (2026-12-22, macOS 27.3). 걷는 수(650개, 강한 중복 0)와
 검증이 같고, base는 Release 9,229,904 B, Debug 29,504,784 B다. 같은 AVD에서 기능 probe
 열한 갈래(157의 아카이브 목록으로 링크한 base 포함)와 `android_probe`가 Release·Debug 모두
-통과했다. 실기기에서는 이번에도 돌리지 않았다.
+통과했다.
+
+**실기기에서도 통과했다** (2026-12-22, Galaxy S22 Ultra `SM-S908N`, Android 16·API 36). 같은
+실행 파일 24개가 Release·Debug 모두 지났다. `vulkan`은 Adreno 730에서 Ganesh로 그리고 되읽었고,
+`text`는 시스템 ICU를, `text_fallback`은 libgrapheme을 썼다. Mac에서 세운 패키지를 실기기에서
+돌린 것은 이것이 처음이다. `logcat`에는 157 때와 같은 글꼴 목록의 디버그 로그와, `svg`가 일부러
+거절시키는 리소스 둘의 `can't render image: load image failed`만 남았다.
 
 **WSL 갈래는 이번에 다시 세우지 않았다.** `android-ndk` 패치가 경로를 `prebuilt/host`로
 바꿨으므로 그쪽도 한 번 세워 보아야 확인이 된다.
