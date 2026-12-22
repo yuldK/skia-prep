@@ -471,10 +471,11 @@ function Get-RustCrateNotice {
 function Copy-RustRuntimeNotice {
     param([string]$external_root, [string]$package_root)
 
-    # macOS는 rust_host_tools가 없고 대상 도구사슬 저장소(…__stable_tools)에 있다.
+    # 대상 도구사슬 저장소(…__stable_tools, Windows에서는 줄인 이름 rw-…_tools)의 것이 먼저다.
+    # rust_host_tools는 rules_rust의 도구용이라 rustc 판번이 다르다 (refresh_rust_licenses.ps1).
     $documents = Get-ChildItem -LiteralPath $external_root -Directory -ErrorAction SilentlyContinue |
-        Where-Object { $_.Name -like '*rust_host_tools*' -or $_.Name -like '*__stable_tools' } |
-        Sort-Object { $_.Name -notlike '*rust_host_tools*' }, Name |
+        Where-Object { $_.Name -like '*rust_host_tools*' -or $_.Name -like '*__stable_tools' -or $_.Name -like '*rust+rw-*_tools' } |
+        Sort-Object { $_.Name -like '*rust_host_tools*' }, Name |
         ForEach-Object { Join-Path $_.FullName 'share\doc\rust' } |
         Where-Object { Test-Path -LiteralPath $_ } |
         Select-Object -First 1

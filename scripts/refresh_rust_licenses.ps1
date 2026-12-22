@@ -85,12 +85,14 @@ $crates = @(Get-ChildItem -LiteralPath $external -Directory |
 if ($crates.Count -eq 0) {
     throw "No crate repositories under $external. Build with build_skia.ps1 -RustPng first."
 }
-# Windows·Linux에서는 rust_host_tools에 있다. macOS(arm64)는 호스트와 대상이 같아 그 저장소가
-# 없고, 대상의 도구사슬 저장소(rust_macos_aarch64__aarch64-apple-darwin__stable_tools)에 있다.
+# 아카이브에 링크되는 표준 라이브러리는 빌드가 쓰는 도구사슬 저장소의 것이다
+# (rust_macos_aarch64__aarch64-apple-darwin__stable_tools 꼴. Windows에서는 rules_rust가 경로
+# 길이 때문에 rw-<해시>_tools로 줄인다). rust_host_tools는 rules_rust 자신의 도구를 세우는
+# 것이라 rustc 판번이 다르다 — Skia 160의 Windows에서 1.89.0과 1.86.0이었다. 그래서 뒤로 둔다.
 $host_tools = Get-ChildItem -LiteralPath $external -Directory |
-    Where-Object { $_.Name -like '*rust_host_tools*' -or $_.Name -like '*__stable_tools' } |
+    Where-Object { $_.Name -like '*rust_host_tools*' -or $_.Name -like '*__stable_tools' -or $_.Name -like '*rust+rw-*_tools' } |
     Where-Object { Test-Path -LiteralPath (Join-Path $_.FullName 'share/doc/rust/COPYRIGHT-library.html') -PathType Leaf } |
-    Sort-Object { $_.Name -notlike '*rust_host_tools*' }, Name |
+    Sort-Object { $_.Name -like '*rust_host_tools*' }, Name |
     Select-Object -First 1
 $library_notice = if ($host_tools) { Join-Path $host_tools.FullName 'share/doc/rust/COPYRIGHT-library.html' } else { '' }
 if (-not $library_notice -or -not (Test-Path -LiteralPath $library_notice -PathType Leaf)) {
@@ -126,6 +128,9 @@ Copy-Item -LiteralPath $library_notice -Destination $doc_directory
 
 $after = @(Get-ChildItem -LiteralPath $destination -Directory | ForEach-Object Name)
 Write-Output "rust licenses  : $destination ($($crates.Count) crate repositories)"
+$rustc = Join-Path $host_tools.FullName $(if ($windows_host) { 'bin/rustc.exe' } else { 'bin/rustc' })
+$rustc_version = if (Test-Path -LiteralPath $rustc -PathType Leaf) { "$(& $rustc --version)".Trim() } else { 'rustc not found' }
+Write-Output "std notice     : $($host_tools.Name) ($rustc_version)"
 foreach ($name in (Compare-Object $before $after | Sort-Object InputObject)) {
     Write-Output ('  {0} {1}' -f $(if ($name.SideIndicator -eq '=>') { '+' } else { '-' }), $name.InputObject)
 }
