@@ -102,7 +102,7 @@ scripts\pack_skia.ps1 -Configuration Debug -Destination build\skia-package-debug
 구성마다 zip이 하나씩 나온다. 헤더와 고지는 양쪽에 같은 것이 들어 있고, 소비자의
 `fetch_skia.ps1`이 둘을 한 루트로 합친다.
 
-이름에 **패키지 판번**이 들어간다 (`...-b94213a11b3a-r1-win-x64-release.zip`).
+이름에 **패키지 판번**이 들어간다 (`...-55ad93ee3cf7-r1-win-x64-release.zip`).
 Skia commit만으로는 같은 소스를 다시 세운 두 패키지를 가리지 못하기 때문이다 —
 r1은 MSVC로 세운 것(번호를 붙이기 전이라 이름에 번호가 없다), r2는 clang-cl로 세워
 CPU 래스터 파이프라인이 SIMD 경로로 서는 것이다. 번호는 `pack_skia.ps1`의
@@ -112,7 +112,7 @@ CPU 래스터 파이프라인이 SIMD 경로로 서는 것이다. 번호는 `pac
 
 | 대상 | 판번 | 무엇인가 |
 | --- | --- | --- |
-| `mac-arm64`·`ios-arm64`·`ios-arm64-simulator`·`android-arm64` | 160 r1 (`55ad93ee3cf7`) | Skia 160. 상류가 지운 libavif 코덱을 패치로 되살려 AVIF가 그대로 읽힌다. 소비자는 flush 뒤에 `abandoned()`를 확인한다 ([skia-build.md](skia-build.md) 7.4). `win-x64`는 아직이다 |
+| `win-x64`·`mac-arm64`·`ios-arm64`·`ios-arm64-simulator`·`android-arm64` | 160 r1 (`55ad93ee3cf7`) | Skia 160. 상류가 지운 libavif 코덱을 패치로 되살려 AVIF가 그대로 읽힌다. 소비자는 flush 뒤에 `abandoned()`를 확인한다 ([skia-build.md](skia-build.md) 7.4) |
 | `mac-arm64`·`ios-arm64`·`ios-arm64-simulator` | 157 r1 (`174579d74ec7`) | m157 브랜치 머리로 옮겼다 — 체리픽 38개, 대부분 메모리 안전 수정. 공개 헤더·`DEPS`·패치는 그대로다 ([skia-build.md](skia-build.md) 7.3) |
 | `mac-arm64`·`ios-arm64`·`ios-arm64-simulator` | 157 r1 (`b94213a11b3a`) | 첫 macOS·iOS 패키지 |
 | `win-x64` | 157 r1 | Skia 157. 텍스트 fallback(libgrapheme) 아카이브를 더했다. rust 아카이브의 중복을 걷었고, 다시 싸면 같은 zip이 나온다 |
@@ -126,6 +126,14 @@ CPU 래스터 파이프라인이 SIMD 경로로 서는 것이다. 번호는 `pac
 그것만으로는 다시 내지 않고, 기능별 아카이브와 함께 처음 낸다. 무엇을 막았는지는
 [skia-build.md](skia-build.md) 8.7에 있다. 기존 기능은 그대로다 — `bench_skia.ps1`로 r2와
 맞대어 픽셀이 바이트까지 같고, 기존 목록만 링크한 실행 파일이 r2와 같은 크기다.
+
+160 r1 (2026-12-22):
+
+| 자산 | 압축 | 푼 뒤 |
+| --- | --- | --- |
+| `...-55ad93ee3cf7-r1-win-x64-release.zip` | 21.2 MB | 72.6 MB |
+| `...-55ad93ee3cf7-r1-win-x64-debug.zip` | 151.0 MB | 569.4 MB |
+| `...-55ad93ee3cf7-r1-win-x64-release-symbols.zip` | 86.1 MB | 346.1 MB |
 
 157 r1 (2026-10-21):
 
@@ -172,17 +180,17 @@ crate 고지를 걷지 못하면 스크립트는 **멈춘다.** 고지 없이 �
 
 ## 5. 릴리스
 
-태그는 Skia의 밀번과 commit과 패키지 판번으로 짓는다: `skia-157-b94213a11b3a-r1`.
+태그는 Skia의 밀번과 commit과 패키지 판번으로 짓는다: `skia-160-55ad93ee3cf7-r1`.
 판번이 붙는 이유는 자산 이름과 같다 — 같은 Skia commit을 다시 세운 것이 서로 다른
 물건일 수 있고, 태그가 자산이 놓이는 자리를 정하기 때문이다.
 
 ```powershell
-gh release create skia-157-b94213a11b3a-r1 `
-    build\skia-prep-b94213a11b3a-r1-win-x64-release.zip `
-    build\skia-prep-b94213a11b3a-r1-win-x64-debug.zip `
-    build\skia-prep-b94213a11b3a-r1-win-x64-release-symbols.zip `
+gh release create skia-160-55ad93ee3cf7-r1 `
+    build\skia-prep-55ad93ee3cf7-r1-win-x64-release.zip `
+    build\skia-prep-55ad93ee3cf7-r1-win-x64-debug.zip `
+    build\skia-prep-55ad93ee3cf7-r1-win-x64-release-symbols.zip `
     --target <원격에 있는 commit의 전체 SHA> `
-    --title "Skia 157 (b94213a11b3a) win-x64 r1" `
+    --title "Skia 160 (55ad93ee3cf7) win-x64 r1" `
     --notes-file NOTES.md
 ```
 
@@ -215,28 +223,28 @@ GitHub이 아닌 자리(사내 파일 서버 등)에 올려도 된다. 소비자
 
 ```json
 {
-    "tag": "skia-157-b94213a11b3a-r1",
-    "asset_base_url": "https://github.com/yuldK/skia-prep/releases/download/skia-157-b94213a11b3a-r1",
+    "tag": "skia-160-55ad93ee3cf7-r1",
+    "asset_base_url": "https://github.com/yuldK/skia-prep/releases/download/skia-160-55ad93ee3cf7-r1",
     "png_codec": "rust",
-    "skia_commit": "b94213a11b3a2edadfae89f0c57a7f4ab72772c9",
+    "skia_commit": "55ad93ee3cf7868fa1c93d0f079962eca852615f",
     "package_revision": 1,
     "assets": {
         "Release": {
-            "file": "skia-prep-b94213a11b3a-r1-win-x64-release.zip",
-            "size": 22127677,
-            "sha256": "cb0c0b91e9ae427c0f3fed84a0e81d44202a1fc77240c44f037eed72cf172291"
+            "file": "skia-prep-55ad93ee3cf7-r1-win-x64-release.zip",
+            "size": 22191228,
+            "sha256": "fbf439cb7a0c83f72ddc75bd3af0a6e3cffe060c6431160597832168a19ab92a"
         },
         "Debug": {
-            "file": "skia-prep-b94213a11b3a-r1-win-x64-debug.zip",
-            "size": 155444189,
-            "sha256": "d4496ce2eb745e6ed4281cb3e9737671e7addd823198dd77ac23f9dd0919cb16"
+            "file": "skia-prep-55ad93ee3cf7-r1-win-x64-debug.zip",
+            "size": 158306842,
+            "sha256": "1e775959df9ddbca6e1951da6f99977cf98e520863959450eeb04c98a7f91907"
         }
     },
     "optional_assets": {
         "ReleaseSymbols": {
-            "file": "skia-prep-b94213a11b3a-r1-win-x64-release-symbols.zip",
-            "size": 88979256,
-            "sha256": "66c488ac1a456920de242d6464e77c623b8bf3d284dd154f15304a87e20693d5"
+            "file": "skia-prep-55ad93ee3cf7-r1-win-x64-release-symbols.zip",
+            "size": 90233977,
+            "sha256": "92022fe5e1602d91fb0ba97646cacc20ef79d7d526ba492fc66671354d74007f"
         }
     }
 }

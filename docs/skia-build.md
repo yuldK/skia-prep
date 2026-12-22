@@ -829,6 +829,7 @@ Windows는 MSVC `/O2 /MT`, Android는 NDK clang `-O2`, 둘 다 strip하지 않�
 | --- | ---: | ---: | ---: | ---: |
 | base (152 패키지 r3/r2로 링크) | 3,799,552 | 9,052,224 | 18,993,664 | 28,902,064 |
 | base (157 r1) | **3,796,992** | **9,128,472** | **19,117,056** | **28,802,960** |
+| base (160 r1) | **4,066,304** | 7.4 | **19,496,448** | 7.4 |
 | + png 인코드 | +144,896 | +43,264 | +86,016 | +220,968 |
 | + jpeg 인코드 | +284,672 | +296,712 | +398,336 | +629,144 |
 | + svg | +600,064 | +901,024 | +1,595,392 | +4,113,408 |
@@ -840,7 +841,8 @@ Windows는 MSVC `/O2 /MT`, Android는 NDK clang `-O2`, 둘 다 strip하지 않�
 | + skottie + text | +1,772,032 | +3,225,352 | +4,591,104 | +17,302,136 |
 
 152와 157의 base 차이는 Skia 코드가 바뀐 몫이다 — 같은 157 안에서는 기능 아카이브를
-더해도(libgrapheme까지) base가 한 바이트도 바뀌지 않았다. 160의 크기는 7.4와 9.6·10.4에 있다. 152의 기능 패키지(r3/r2)도
+더해도(libgrapheme까지) base가 한 바이트도 바뀌지 않았다. 아래의 기능마다의 증분은 157 r1의
+것이다. 160의 크기와 Windows base가 커진 까닭은 7.4에, mac·iOS의 것은 9.6·10.4에 있다. 152의 기능 패키지(r3/r2)도
 그 전 판번(r2/r1)과 base가 바이트까지 같았다. Android의 svg·text·skottie 갈래에는 expat
 표지가 보이는데, Android에서 글꼴 관리자(`SkFontMgr_android`)가 `fonts.xml`을 expat으로
 읽기 때문이다 — core의 몫이다.
@@ -1014,25 +1016,46 @@ device lost·`vkWaitForFences`, 서브셋 clamp, `GrResourceCache`). Graphite �
 | GN args·`.gn` | 루트 `.gn`은 그대로다. `skia_use_libavif`가 없어져 args에서 뺐고, 대신 `skia_use_crabbyavif`가 켜지지 않았는지 `verify_skia_root.ps1`이 본다 |
 | 산출물 | 링크하는 목록이 그대로다 |
 | 공개 API | `SkSpan` 오버로드와 `kBGR_888x_SkColorType` 등이 더해졌다. luil이 고치지 않고 컴파일된다 (아래) |
-| 동작 | **Ganesh의 flush가 실패하면 `GrDirectContext`가 abandon된다.** 소비자는 flush 뒤에 결과나 `abandoned()`를 보고 컨텍스트를 다시 만들어야 한다 |
+| 동작 | **Ganesh의 flush가 실패하면 `GrDirectContext`가 abandon된다.** 소비자는 flush 뒤에 결과나 `abandoned()`를 보고 컨텍스트를 다시 만들어야 한다. 그리고 **`SkGraphics::Init()`이 첫 호출이 아니면 SIMD 경로가 켜지지 않는다** (아래) |
 | 패치 | 열셋 그대로다. 열은 내용을 고치지 않고 붙는다. `separable-avif`는 지워진 코덱까지 되살리도록 새로 떴고 (6.3), lock을 담는 `android-triples`·`ios`는 crate를 다시 풀어 떴다 (8.4, 10.3) |
 | 도구사슬 | Bazel이 받는 mac clang이 22에서 24로 올랐다 (9.4). Android의 rust 쪽은 여전히 NDK r27d다 |
-| rust 아카이브 | 걷는 수가 같다 (Release: mac·iOS 586개, Android 650개. 강한 중복은 mac·iOS 1, Android 0) |
-| 크기 | 기존 목록만 링크한 base Release가 mac +25,064 B, iOS 기기 +8,304 B, 시뮬레이터 +24,872 B, Android +99,472 B |
-| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`, iOS 기기는 `built`. Android는 에뮬레이터에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다 |
+| rust 아카이브 | 걷는 수가 같다 (Release: mac·iOS 586개, Android 650개, Windows 490개. 강한 중복은 mac·iOS 1, Android 0이고, Windows에 남는 158은 `link.exe`가 접는 COMDAT이다, 8.5) |
+| 크기 | 기존 목록만 링크한 base Release가 mac +25,064 B, iOS 기기 +8,304 B, 시뮬레이터 +24,872 B, Android +99,472 B, **Windows +268,800 B** (아래) |
+| 픽셀 | Windows에서 157 r1과 맞대어 디코드·축소·색 변환 일곱 장이 Release·Debug 모두 바이트까지 같다. 시간도 ±8 % 안이다 |
+| probe | mac·시뮬레이터는 Release·Debug의 열한 갈래가 `passed`, iOS 기기는 `built`. Android는 에뮬레이터에서 기능 probe와 `android_probe`가 Release·Debug 모두 통과했다. Windows는 Release·Debug·심볼 패키지에서 열한 갈래(Direct3D 12 포함)가 모두 `passed` |
 | luil | mac 패키지로 두 구성이 경고 없이 빌드됐다. CTest 2,290개에서 Release 8개·Debug 10개가 실패했는데, 두 구성을 한꺼번에 돌린 실행이었고 겹치지 않게 다시 돌리면 모두 통과했다 |
 
 rust 고지 사본에서 crate 말고 Rust 표준 라이브러리의 고지도 바뀌었다 (Android·iOS). 전에는
 `rust_host_tools` 저장소의 것이었고, 지금은 빌드가 쓰는 rustc 1.89.0의 도구사슬 저장소에서 뜬
-것이라 mac과 같은 파일이다.
+것이라 mac과 같은 파일이다. Windows도 같은 파일이 됐다 — rules_rust가 Windows에서는 도구사슬
+저장소의 이름을 `rw-<해시>_tools`로 줄여, 이름으로 고르던 스크립트가 rustc 1.86.0인
+`rust_host_tools`의 고지를 뜨고 있었다. 아카이브의 표준 라이브러리는 1.89.0의 것이다. 이제 두
+스크립트가 도구사슬 저장소를 먼저 고르고, `refresh_rust_licenses.ps1`이 그 rustc의 판번을 찍는다.
 
 판번은 이름의 commit이 바뀌므로 다시 r1이다 (`skia-prep-55ad93ee3cf7-r1-*`).
 
-**`win-x64`는 아직 세우지 않았다.** Windows 호스트에서 다시 세워야 하고, 그때까지 그 발행 자산은
-157 분기점의 `b94213a11b3a-r1`이다. Mac에서 본 것은 Windows 패치 묶음이 160에 붙는다는 것까지다.
-Windows에서 할 일은 두 구성의 빌드·검증·probe, `third_party/rust-licenses/win-x64` 다시 뜨기,
-그리고 `bench_skia.ps1`의 픽셀 비교다 (MSVC 소비자를 써서 Mac에서는 돌지 않는다. **이번 갱신의
-픽셀은 옛 판과 맞대지 않았다**).
+**`SkGraphics::Init()`은 Skia를 쓰기 전에 가장 먼저 부른다.** 160에서 이 함수는 전역 `SkContext`를
+만들 뿐이고 (`8436d0ace8`), CPU에 맞는 SIMD 경로(`SkOpts::Init()`)는 **그 컨텍스트를 처음 만든 호출이
+`SkGraphics::Init()`일 때만** 켜진다. 글자를 그리거나 `SkGraphics`의 캐시 함수를 부르는 것이 먼저면
+전역 컨텍스트가 SIMD 없이 만들어지고, 나중에 `Init()`을 불러도 바뀌지 않는다. Windows에서 잰
+래스터 파이프라인의 폭(highp/lowp)이다.
+
+| 순서 | 157 r1 | 160 r1 |
+| --- | --- | --- |
+| `Init()`을 먼저 | 8/16 | 8/16 |
+| 그리기·글자 → `Init()` | 8/16 | **4/8** |
+| 부르지 않음 | 4/8 | 4/8 |
+
+**Windows의 base가 커진 것도 같은 변경 때문이다.** 캐시를 쓰는 코드가 모두 `SkContext`를 거치고
+그것이 `SkOpts::Init()`을 참조하므로, `Init()`을 부르지 않는 실행 파일에도 AVX2·AVX-512
+갈래(`SkOpts_ml3`·`SkOpts_ml4`)가 링크된다 — 링크될 뿐 켜지지는 않는다. 기능 probe의 base가 그런
+실행 파일이라 +268,800 B이고, 이미 부르던 `skia_probe`는 +16,896 B다. arm64 대상에는 그 갈래가 없다.
+
+`win-x64`는 같은 날 Windows에서 세웠다 (clang-cl 19.1.5, MSVC 14.44.35207, Windows SDK 10.0.26100.0
+— 157 r1과 같다). 패치 일곱이 그대로 붙었다. Windows 갈래는 crate lock을 패치로 고정하지 않아
+Bazel이 세운 날 다시 푼다. 그래서 crate 여섯의 판번이 올랐고 (`cc` 1.15.0, `flate2` 1.1.11 등)
+고지 사본도 그에 맞춰 떴다. **luil은 Windows 패키지로 아직 세워 보지 않았다** — 위 표의 luil은
+mac의 것이다.
 
 ## 8. Android 대상 (2026-10-02)
 

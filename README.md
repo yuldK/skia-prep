@@ -13,15 +13,14 @@ bazel 캐시 15 GB — 을 이 저장소 하나가 떠안는다. `luil`을 쓰�
 
 | 대상 | 세우는 곳 | 컴파일러 | GPU | Release · Debug zip |
 | --- | --- | --- | --- | --- |
-| `win-x64` (157 r1) | Windows | clang-cl | Direct3D | 21.1 MB · 148.2 MB (+ Release 심볼 84.9 MB) |
+| `win-x64` (160 r1) | Windows | clang-cl | Direct3D | 21.2 MB · 151.0 MB (+ Release 심볼 86.1 MB) |
 | `android-arm64` (160 r1) | Linux (WSL2) 또는 macOS (Apple Silicon) | NDK r27d clang | Vulkan | 18.6 MB · 57.9 MB |
 | `mac-arm64` (160 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.6 MB · 181.6 MB |
 | `ios-arm64` (160 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.4 MB · 181.5 MB |
 | `ios-arm64-simulator` (160 r1) | macOS (Apple Silicon) | Xcode clang | Metal | 11.5 MB · 181.6 MB |
 
-Skia는 160의 m160 브랜치 머리(`55ad93ee3c`, 2026-12-18)다. macOS·iOS·Android 네 대상은 이
-commit으로 세웠고, `win-x64`는 아직 157 분기점(`b94213a11b`)의 r1이다 — Windows 호스트에서 다시
-세워야 같은 commit이 된다 ([docs/skia-build.md](docs/skia-build.md) 7.4).
+Skia는 160의 m160 브랜치 머리(`55ad93ee3c`, 2026-12-18)다. 다섯 대상 모두 이
+commit으로 세웠다 ([docs/skia-build.md](docs/skia-build.md) 7.4).
 
 Skia는 159에서 libavif 코덱을 지웠다. AVIF 디코드는 이 저장소의 패치가 되살린 것이고,
 libavif·libgav1·libyuv의 갱신도 이 저장소가 직접 챙긴다 (같은 문서 6.3).
